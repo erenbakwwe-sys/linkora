@@ -212,11 +212,21 @@ export default function LeadsPage() {
         localStorage.removeItem('linkora_custom_leads');
         localStorage.removeItem('linkora_lead_deliveries');
       }
-      const res = await fetch(`/api/v1/leads?${params.toString()}&limit=100`);
-      if (res.ok) {
+      const all: any[] = [];
+      let ok = true;
+      for (let page = 1; page <= 20; page++) {
+        const res = await fetch(`/api/v1/leads?${params.toString()}&limit=100&page=${page}`);
+        if (!res.ok) {
+          ok = page > 1;
+          break;
+        }
         const json = await res.json();
+        all.push(...(json.data || []));
+        if (page >= (json.meta?.totalPages || 1)) break;
+      }
+      if (ok) {
         setLeads(
-          (json.data || []).map((l: any) => {
+          all.map((l: any) => {
             const d = l.extra_data?.aroundhomeDelivery;
             return d?.ok
               ? { ...l, partnerName: 'Aroundhome GmbH', partnerStatus: 'ÜBERMITTELT', partnerDeliveryId: d.externalId }
@@ -298,14 +308,34 @@ export default function LeadsPage() {
   // Bulk: send all loaded partner leads that were not delivered yet, one after another
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; ok: number; failed: { name: string; reason: string }[] } | null>(null);
 
-  const pendingPartnerLeads = leads.filter(
-    (l: any) => l.extra_data?.partner && !l.extra_data?.aroundhomeDelivery?.ok
-  );
+  // Leads that can still be sent to Aroundhome, oldest first (order in which they arrived)
+  const pendingPartnerLeads = leads
+    // Hausnotruf is not accepted by Aroundhome / VIP Call
+    .filter((l: any) => l.extra_data?.partner && !l.extra_data?.aroundhomeDelivery?.ok && l.project_slug !== 'hausnotruf')
+    .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectCount, setSelectCount] = useState('');
+
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const selectFirstN = () => {
+    const n = Math.max(0, Math.min(pendingPartnerLeads.length, parseInt(selectCount, 10) || 0));
+    setSelectedIds(new Set(pendingPartnerLeads.slice(0, n).map((l: any) => l.id)));
+  };
+
+  const selectedPending = pendingPartnerLeads.filter((l: any) => selectedIds.has(l.id));
 
   const handleBulkDeliver = async () => {
-    const list = pendingPartnerLeads;
+    const list = selectedPending;
     if (list.length === 0) return;
-    if (!window.confirm(`${list.length} Partner-Leads jetzt an Aroundhome (VIP Call) senden?`)) return;
+    if (!window.confirm(`${list.length} ausgewählte Leads jetzt an Aroundhome (VIP Call) senden? Das kann nicht rückgängig gemacht werden.`)) return;
     const progress = { done: 0, total: list.length, ok: 0, failed: [] as { name: string; reason: string }[] };
     setBulkProgress({ ...progress });
     for (const lead of list) {
@@ -328,6 +358,7 @@ export default function LeadsPage() {
       progress.done++;
       setBulkProgress({ ...progress, failed: [...progress.failed] });
     }
+    setSelectedIds(new Set());
     await fetchLeads();
   };
 
@@ -459,19 +490,6 @@ export default function LeadsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start">
-            {pendingPartnerLeads.length > 0 && !bulkProgress && (
-              <button
-                onClick={handleBulkDeliver}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition shadow-xs"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {locale === 'tr'
-                    ? `${pendingPartnerLeads.length} partner lead'ini Aroundhome'a gönder`
-                    : `${pendingPartnerLeads.length} Partner-Leads an Aroundhome senden`}
-                </span>
-              </button>
-            )}
             <button
               onClick={fetchLeads}
               className="flex items-center space-x-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50 transition shadow-xs"
@@ -481,6 +499,62 @@ export default function LeadsPage() {
             </button>
           </div>
         </div>
+
+        {pendingPartnerLeads.length > 0 && !bulkProgress && (
+          <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 text-xs shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
+            <div className="font-semibold text-slate-800">
+              {locale === 'tr'
+                ? `Aroundhome'a gönderilmemiş partner lead'i: ${pendingPartnerLeads.length}`
+                : `Noch nicht an Aroundhome gesendete Partner-Leads: ${pendingPartnerLeads.length}`}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+              <label className="flex items-center gap-1.5 text-slate-600">
+                <span>{locale === 'tr' ? 'Adet:' : 'Anzahl:'}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={pendingPartnerLeads.length}
+                  value={selectCount}
+                  onChange={(e) => setSelectCount(e.target.value)}
+                  placeholder={String(pendingPartnerLeads.length)}
+                  className="w-20 border border-slate-300 rounded-lg px-2 py-1.5 text-xs"
+                />
+              </label>
+              <button
+                onClick={selectFirstN}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50"
+                title={locale === 'tr' ? 'En eskiden başlayarak seçer' : 'Wählt die ältesten zuerst aus'}
+              >
+                {locale === 'tr' ? 'İlk N tanesini seç' : 'Erste N auswählen'}
+              </button>
+              <button
+                onClick={() => setSelectedIds(new Set(pendingPartnerLeads.map((l: any) => l.id)))}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {locale === 'tr' ? 'Hepsini seç' : 'Alle auswählen'}
+              </button>
+              <button
+                onClick={() => setSelectedIds(new Set())}
+                disabled={selectedIds.size === 0}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                {locale === 'tr' ? 'Seçimi kaldır' : 'Auswahl aufheben'}
+              </button>
+              <button
+                onClick={handleBulkDeliver}
+                disabled={selectedPending.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>
+                  {locale === 'tr'
+                    ? `Seçilen ${selectedPending.length} lead'i Aroundhome'a gönder`
+                    : `${selectedPending.length} ausgewählte an Aroundhome senden`}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {bulkProgress && (
           <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-2 shadow-xs animate-in fade-in">
@@ -590,6 +664,18 @@ export default function LeadsPage() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                  <th className="py-3 pl-4 pr-0 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Alle sendbaren Leads auswählen"
+                      checked={pendingPartnerLeads.length > 0 && selectedPending.length === pendingPartnerLeads.length}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? new Set(pendingPartnerLeads.map((l: any) => l.id)) : new Set())
+                      }
+                      disabled={pendingPartnerLeads.length === 0}
+                      className="w-4 h-4 accent-slate-900 cursor-pointer"
+                    />
+                  </th>
                   <th className="py-3 px-4">Kunde</th>
                   <th className="py-3 px-4">Projekt</th>
                   <th className="py-3 px-4">Telefon & Typ</th>
@@ -609,6 +695,19 @@ export default function LeadsPage() {
                       onClick={() => openDrawer(lead.id)}
                       className="hover:bg-sky-50/40 transition cursor-pointer group"
                     >
+                      <td className="py-3 pl-4 pr-0 w-8" onClick={(e) => e.stopPropagation()}>
+                        {(lead as any).extra_data?.partner &&
+                        !(lead as any).extra_data?.aroundhomeDelivery?.ok &&
+                        (lead as any).project_slug !== 'hausnotruf' ? (
+                          <input
+                            type="checkbox"
+                            aria-label="Lead auswählen"
+                            checked={selectedIds.has(lead.id)}
+                            onChange={() => toggleSelected(lead.id)}
+                            className="w-4 h-4 accent-slate-900 cursor-pointer"
+                          />
+                        ) : null}
+                      </td>
                       {/* Name & Mail */}
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-800 group-hover:text-sky-600 transition">
@@ -715,7 +814,7 @@ export default function LeadsPage() {
 
                 {leads.length === 0 && !loading && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400">
+                    <td colSpan={9} className="py-12 text-center text-slate-400">
                       Keine Leads gefunden.
                     </td>
                   </tr>

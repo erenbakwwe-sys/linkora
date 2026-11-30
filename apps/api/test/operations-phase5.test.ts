@@ -22,8 +22,8 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
   });
 
   describe('Rota-Tafel & Shift Conflict Detection Engine', () => {
-    it('should schedule normal shift without conflict', () => {
-      const shift = operations.createShift({
+    it('should schedule normal shift without conflict', async () => {
+      const shift = await operations.createShift({
         tenantId,
         teamName: 'Outbound Team',
         userId: 'agent-100',
@@ -37,9 +37,9 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
       expect(shift.status).toBe('SCHEDULED');
     });
 
-    it('SPEC REQUIREMENT: should highlight scheduling conflict when agent has approved leave on shift date', () => {
+    it('SPEC REQUIREMENT: should highlight scheduling conflict when agent has approved leave on shift date', async () => {
       // 1. Request & approve leave
-      const leave = operations.requestLeave({
+      const leave = await operations.requestLeave({
         tenantId,
         userId: 'agent-100',
         userName: 'Max Mustermann',
@@ -47,10 +47,10 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
         endDate: '2026-11-18',
         leaveType: 'URLAUB',
       });
-      operations.updateLeaveStatus(tenantId, leave.id, 'APPROVED');
+      await operations.updateLeaveStatus(tenantId, leave.id, 'APPROVED');
 
       // 2. Schedule shift on date during approved leave
-      const conflictingShift = operations.createShift({
+      const conflictingShift = await operations.createShift({
         tenantId,
         teamName: 'Outbound Team',
         userId: 'agent-100',
@@ -66,16 +66,16 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
   });
 
   describe('HR-Zeit Clock In / Clock Out', () => {
-    it('should clock in, calculate working minutes subtracting breaks, and submit for manager approval', () => {
+    it('should clock in, calculate working minutes subtracting breaks, and submit for manager approval', async () => {
       const userId = 'agent-200';
-      const clockIn = operations.clockIn(tenantId, userId, 'Laura Schmidt');
+      const clockIn = await operations.clockIn(tenantId, userId, 'Laura Schmidt');
       expect(clockIn.status).toBe('ACTIVE');
 
-      const clockOut = operations.clockOut(tenantId, userId, 30); // 30 min break
+      const clockOut = await operations.clockOut(tenantId, userId, 30); // 30 min break
       expect(clockOut.status).toBe('PENDING');
       expect(clockOut.breakMinutes).toBe(30);
 
-      const approved = operations.approveTimeEntry(tenantId, clockOut.id, 'Manager Mustermann');
+      const approved = await operations.approveTimeEntry(tenantId, clockOut.id, 'Manager Mustermann');
       expect(approved.status).toBe('APPROVED');
       expect(approved.approvedBy).toBe('Manager Mustermann');
     });

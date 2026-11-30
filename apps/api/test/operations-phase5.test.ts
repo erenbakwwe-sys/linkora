@@ -82,18 +82,24 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
   });
 
   describe('Finanzen: Kasa, Fällig & Nächster Monat', () => {
-    it('should return realized income, Offen (fällig), and Nächster Monat calculations matching dashboard specs', () => {
-      const kasa = finances.getKasaIncome(tenantId);
-      expect(kasa.totalRealizedIncomeEur).toBeGreaterThan(0);
-      expect(kasa.offenFälligEur).toBe(8450.0);
-      expect(kasa.naechsterMonatEur).toBe(14200.0);
-      expect(kasa.incomeEntries.length).toBeGreaterThanOrEqual(4);
+    it('returns zeros (no demo figures) when there is no data', async () => {
+      const kasa = await finances.getKasaIncome(tenantId);
+      expect(kasa.totalRealizedIncomeEur).toBe(0);
+      expect(kasa.offenFälligEur).toBe(0);
+      expect(kasa.naechsterMonatEur).toBe(0);
+      expect(kasa.incomeEntries).toEqual([]);
     });
 
-    it('should calculate minute costs and trigger low-balance warning if balance <= threshold', () => {
-      const balanceInfo = finances.getBalanceCosts(tenantId);
+    it('flags a low balance when balance <= threshold', async () => {
+      const balanceInfo = await finances.getBalanceCosts(tenantId);
       expect(balanceInfo.perMinuteCostEur).toBe(0.04);
       expect(balanceInfo.lowBalanceThresholdEur).toBe(10.0);
+      expect(balanceInfo.isLowBalance).toBe(true);
+    });
+
+    it('reports contain no invented agents', async () => {
+      expect(await reports.getUserStats(tenantId)).toEqual([]);
+      expect((await reports.getTalkTimeReport(tenantId)).agents).toEqual([]);
     });
   });
 

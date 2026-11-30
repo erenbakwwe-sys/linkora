@@ -1,82 +1,76 @@
-import { Controller, Get, Post, Body, Param } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
-import { CurrentTenant } from '../../common/guards/user.decorator.js';
+import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { FinancesService } from './finances.service.js';
+
+const ADMINS = ['COMPANY_ADMIN', 'SUPER_ADMIN'];
 
 @ApiTags('Finanzen, Kasa, Guthaben & CDR')
 @Controller('finances')
+@UseGuards(RolesGuard)
 export class FinancesController {
   constructor(private readonly financesService: FinancesService) {}
 
   @Get('kasa')
-  @ApiOperation({ summary: 'Get Kasa income, fällig and nächster Monat totals' })
-  async getKasaIncome(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.getKasaIncome(tId);
+  @Roles(...ADMINS, 'TEAM_LEAD')
+  @ApiOperation({ summary: 'Kasse: realisierte Einnahmen, fällig, nächster Monat' })
+  getKasaIncome(@CurrentTenant() tenantId: string) {
+    return this.financesService.getKasaIncome(tenantId);
   }
 
   @Get('balance')
-  @ApiOperation({ summary: 'Get wallet balance, credit limit, and minute costs' })
-  async getBalanceCosts(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.getBalanceCosts(tId);
+  @ApiOperation({ summary: 'Guthaben, Kreditlimit und Minutenkosten' })
+  getBalanceCosts(@CurrentTenant() tenantId: string) {
+    return this.financesService.getBalanceCosts(tenantId);
   }
 
   @Get('bank-info')
-  @ApiOperation({ summary: 'Get bank details for wire transfer (Ziraat Bankası / Taha Eren Bal)' })
-  async getBankInfo() {
+  @ApiOperation({ summary: 'Bankverbindung für Aufladungen per Überweisung' })
+  getBankInfo() {
     return this.financesService.getBankInfo();
   }
 
   @Get('topup-requests')
-  @ApiOperation({ summary: 'List all bank transfer topup requests' })
-  async getTopupRequests(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.getTopupRequests(tId);
+  @ApiOperation({ summary: 'Aufladeanträge per Überweisung' })
+  getTopupRequests(@CurrentTenant() tenantId: string) {
+    return this.financesService.getTopupRequests(tenantId);
   }
 
   @Post('topup-requests')
-  @ApiOperation({ summary: 'Submit a new bank transfer payment notice (Havale Bildirimi)' })
-  async createTopupRequest(
-    @Body() body: { amountEur: number; senderName: string; notes?: string; referenceCode?: string },
-    @CurrentTenant() tenantId?: string
+  @ApiOperation({ summary: 'Überweisung melden (Havale bildirimi)' })
+  createTopupRequest(
+    @Body() body: { amountEur: number; senderName: string; notes?: string },
+    @CurrentUser() user: any,
+    @CurrentTenant() tenantId: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.createTopupRequest(tId, body);
+    return this.financesService.createTopupRequest(tenantId, body, user?.id);
   }
 
   @Post('topup-requests/:id/approve')
-  @ApiOperation({ summary: 'Admin approves topup request and credits the wallet balance' })
-  async approveTopupRequest(
-    @Param('id') id: string,
-    @Body('approvedBy') approvedBy?: string,
-    @CurrentTenant() tenantId?: string
-  ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.approveTopupRequest(tId, id, approvedBy || 'Taha Eren Bal');
+  @Roles(...ADMINS)
+  @ApiOperation({ summary: 'Aufladeantrag genehmigen und Guthaben gutschreiben' })
+  approveTopupRequest(@Param('id') id: string, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
+    return this.financesService.approveTopupRequest(tenantId, id, user?.id);
   }
 
   @Post('topup-requests/:id/reject')
-  @ApiOperation({ summary: 'Admin rejects topup request' })
-  async rejectTopupRequest(
-    @Param('id') id: string,
-    @CurrentTenant() tenantId?: string
-  ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.rejectTopupRequest(tId, id);
+  @Roles(...ADMINS)
+  @ApiOperation({ summary: 'Aufladeantrag ablehnen' })
+  rejectTopupRequest(@Param('id') id: string, @CurrentTenant() tenantId: string) {
+    return this.financesService.rejectTopupRequest(tenantId, id);
   }
 
   @Post('topup')
-  @ApiOperation({ summary: 'Top up wallet balance' })
-  async topUpWallet(@Body('amount') amount: number, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.topUpWallet(tId, amount || 100);
+  @Roles(...ADMINS)
+  @ApiOperation({ summary: 'Guthaben manuell aufladen' })
+  topUpWallet(@Body('amount') amount: number, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
+    return this.financesService.topUpWallet(tenantId, amount, user?.id);
   }
 
   @Get('cdr')
-  @ApiOperation({ summary: 'Get Call Detail Records (CDR) table' })
-  async getCdrList(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.financesService.getCdrList(tId);
+  @ApiOperation({ summary: 'Anrufdatensätze (CDR)' })
+  getCdrList(@CurrentTenant() tenantId: string) {
+    return this.financesService.getCdrList(tenantId);
   }
 }

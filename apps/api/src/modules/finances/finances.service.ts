@@ -1,6 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { TelegramService } from '../../common/services/telegram.service.js';
 
 export interface CdrRecord {
@@ -33,130 +33,152 @@ export interface TopupRequest {
   approvedBy?: string;
 }
 
+const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+/**
+ * Cash, wallet balance, minute costs, bank transfer top-ups and call detail records.
+ * All figures come from the database (wallets, ledger_entries, lead_sales, invoices, calls,
+ * topup_requests). Without a configured database everything is empty / zero – never demo values.
+ */
 @Injectable()
 export class FinancesService {
   private readonly logger = new Logger(FinancesService.name);
-  private readonly inMemoryCdr: CdrRecord[] = [];
-  private readonly inMemoryTopupRequests: TopupRequest[] = [];
-  private walletBalance = 1450.5;
-  private readonly minuteCost = 0.04;
-  private readonly lowBalanceThreshold = 10.0;
 
+  /** Bank account for top-ups by bank transfer (real account of the platform operator). */
   public readonly bankInfo = {
-    bankName: 'Ziraat Bankası',
-    accountHolder: 'Taha Eren Bal',
-    iban: 'TR04 0001 0090 1071 3847 7050 01',
-    ibanRaw: 'TR040001009010713847705001',
+    bankName: process.env.TOPUP_BANK_NAME || 'Ziraat Bankası',
+    accountHolder: process.env.TOPUP_ACCOUNT_HOLDER || 'Taha Eren Bal',
+    iban: process.env.TOPUP_IBAN || 'TR04 0001 0090 1071 3847 7050 01',
+    ibanRaw: (process.env.TOPUP_IBAN || 'TR04 0001 0090 1071 3847 7050 01').replace(/\s/g, ''),
     currency: 'EUR / TRY',
     note: 'Lütfen havale/EFT açıklama kısmına ekrandaki referans kodunu mutlaka yazınız.',
   };
 
   constructor(
     private readonly db: DatabaseService,
-    private readonly telegramService: TelegramService
-  ) {
-    this.seedDefaultCdr();
-    this.seedDefaultTopupRequests();
+    private readonly telegramService: TelegramService,
+  ) {}
+
+  private get useDb() {
+    return isDatabaseConfigured();
   }
 
-  private seedDefaultTopupRequests() {
-    this.inMemoryTopupRequests.push({
-      id: 'req-sample-01',
-      tenantId: '11111111-1111-1111-1111-111111111111',
-      amountEur: 500.0,
-      referenceCode: 'REF-CAL-7421',
-      senderName: 'Solar Direkt GmbH (Max Mustermann)',
-      bankName: 'Ziraat Bankası',
-      accountHolder: 'Taha Eren Bal',
-      iban: 'TR04 0001 0090 1071 3847 7050 01',
-      notes: 'Ziraat hesabından havale geçildi.',
-      status: 'APPROVED',
-      createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-      approvedAt: new Date(Date.now() - 86400000 * 2 + 1800000).toISOString(),
-      approvedBy: 'Taha Eren Bal',
-    });
-  }
-
-  private seedDefaultCdr() {
-    const tId = '11111111-1111-1111-1111-111111111111';
-    this.inMemoryCdr.push(
-      {
-        id: 'cdr-1',
-        tenantId: tId,
-        agentName: 'Umut',
-        calleeNumber: '+491714567890',
-        durationSeconds: 145,
-        durationFormatted: '02:25',
-        costEur: 0.1,
-        outcome: 'TERM_VEREINBART',
-        recordingUrl: 'https://minio.local/recordings/rec-001.wav',
-        timestamp: '2026-10-28T11:42:00Z',
-      },
-      {
-        id: 'cdr-2',
-        tenantId: tId,
-        agentName: 'Erensamsun',
-        calleeNumber: '+491512345678',
-        durationSeconds: 310,
-        durationFormatted: '05:10',
-        costEur: 0.21,
-        outcome: 'RUECKRUF_GEWUENSCHT',
-        recordingUrl: 'https://minio.local/recordings/rec-002.wav',
-        timestamp: '2026-10-28T10:15:30Z',
-      },
-      {
-        id: 'cdr-3',
-        tenantId: tId,
-        agentName: 'Umut',
-        calleeNumber: '+491605554321',
-        durationSeconds: 42,
-        durationFormatted: '00:42',
-        costEur: 0.03,
-        outcome: 'NICHT_ERREICHT',
-        recordingUrl: 'https://minio.local/recordings/rec-003.wav',
-        timestamp: '2026-10-28T09:50:12Z',
-      }
+  // ---------------------------------------------------------------- Cash / income
+  public async getKasaIncome(tenantId: string) {
+    if (!this.useDb) {
+      return { totalRealizedIncomeEur: 0, totalCommissionsPaidEur: 0, offenFälligEur: 0, naechsterMonatEur: 0, incomeEntries: [] };
+    }
+    const sums = await this.db.query(
+      `SELECT
+         COALESCE((SELECT SUM(sale_price) FROM lead_sales WHERE tenant_id = $1 AND status = 'COMPLETED' AND return_status <> 'APPROVED'), 0)::float AS realized,
+         COALESCE((SELECT SUM(total_amount) FROM invoices WHERE tenant_id = $1 AND status NOT IN ('PAID', 'CANCELLED')), 0)::float AS open_due,
+         COALESCE((SELECT SUM(sale_price) FROM lead_sales WHERE tenant_id = $1 AND status = 'COMPLETED'
+                     AND sold_at >= date_trunc('month', NOW())), 0)::float AS next_month`,
+      [tenantId],
     );
-  }
-
-  public getKasaIncome(tenantId: string) {
+    const entries = await this.db.query(
+      `SELECT s.id, s.sale_price, s.sold_at, s.status, b.name AS buyer
+       FROM lead_sales s LEFT JOIN buyers b ON b.id = s.buyer_id
+       WHERE s.tenant_id = $1 ORDER BY s.sold_at DESC LIMIT 100`,
+      [tenantId],
+    );
+    const r = sums.rows[0] || {};
     return {
-      totalRealizedIncomeEur: 24850.0,
-      totalCommissionsPaidEur: 6200.0,
-      offenFälligEur: 8450.0, // KPI card from screenshot
-      naechsterMonatEur: 14200.0, // Expected payout from screenshot
-      incomeEntries: [
-        { id: 'inc-1', source: 'Lead-Verkauf (Solar Direkt GmbH)', amount: 3750.0, date: '2026-10-28', status: 'PAID' },
-        { id: 'inc-2', source: 'Lead-Verkauf (ThermaClean AG)', amount: 2812.5, date: '2026-10-27', status: 'PAID' },
-        { id: 'inc-3', source: 'Lead-Verkauf (Vitalis Care KG)', amount: 1687.5, date: '2026-10-26', status: 'PAID' },
-        { id: 'inc-4', source: 'Telefonie-Minutenabrechnung', amount: 412.3, date: '2026-10-25', status: 'PAID' },
-      ],
+      totalRealizedIncomeEur: Number(r.realized || 0),
+      totalCommissionsPaidEur: 0,
+      offenFälligEur: Number(r.open_due || 0),
+      naechsterMonatEur: Number(r.next_month || 0),
+      incomeEntries: entries.rows.map((e: any) => ({
+        id: e.id,
+        source: `Lead-Verkauf${e.buyer ? ` (${e.buyer})` : ''}`,
+        amount: Number(e.sale_price),
+        date: new Date(e.sold_at).toISOString().slice(0, 10),
+        status: e.status === 'COMPLETED' ? 'PAID' : e.status,
+      })),
     };
   }
 
-  public getBalanceCosts(tenantId: string) {
-    const isLowBalance = this.walletBalance <= this.lowBalanceThreshold;
+  // ---------------------------------------------------------------- Wallet / minute costs
+  public async getBalanceCosts(tenantId: string) {
+    let balance = 0;
+    let creditLimit = 0;
+    let minuteCost = 0.04;
+    let threshold = 10;
+    const usage = { secToday: 0, costToday: 0, secMonth: 0, costMonth: 0 };
+
+    if (this.useDb) {
+      const w = await this.db.query(
+        `SELECT w.balance, w.credit_limit, t.minute_rate_eur, t.low_balance_threshold_eur
+         FROM tenants t LEFT JOIN wallets w ON w.tenant_id = t.id WHERE t.id = $1`,
+        [tenantId],
+      );
+      const row = w.rows[0] || {};
+      balance = Number(row.balance || 0);
+      creditLimit = Number(row.credit_limit || 0);
+      minuteCost = Number(row.minute_rate_eur ?? 0.04);
+      threshold = Number(row.low_balance_threshold_eur ?? 10);
+      const u = await this.db.query(
+        `SELECT
+           COALESCE(SUM(billable_seconds) FILTER (WHERE start_time >= date_trunc('day', NOW())), 0)::int AS sec_today,
+           COALESCE(SUM(cost_eur) FILTER (WHERE start_time >= date_trunc('day', NOW())), 0)::float AS cost_today,
+           COALESCE(SUM(billable_seconds) FILTER (WHERE start_time >= date_trunc('month', NOW())), 0)::int AS sec_month,
+           COALESCE(SUM(cost_eur) FILTER (WHERE start_time >= date_trunc('month', NOW())), 0)::float AS cost_month
+         FROM calls WHERE tenant_id = $1`,
+        [tenantId],
+      );
+      const x = u.rows[0] || {};
+      usage.secToday = x.sec_today || 0;
+      usage.costToday = Number(x.cost_today || 0);
+      usage.secMonth = x.sec_month || 0;
+      usage.costMonth = Number(x.cost_month || 0);
+    }
+
+    const isLowBalance = balance <= threshold;
     return {
-      balanceEur: this.walletBalance,
-      creditLimitEur: 500.0,
-      availableCreditEur: this.walletBalance + 500.0,
-      perMinuteCostEur: this.minuteCost,
-      lowBalanceThresholdEur: this.lowBalanceThreshold,
+      balanceEur: balance,
+      creditLimitEur: creditLimit,
+      availableCreditEur: balance + creditLimit,
+      perMinuteCostEur: minuteCost,
+      lowBalanceThresholdEur: threshold,
       isLowBalance,
-      warningMessage: isLowBalance
-        ? `Guthaben niedrig: ${this.walletBalance.toFixed(2)} € — vor Anrufabbruch aufladen.`
-        : null,
+      warningMessage: isLowBalance ? `Guthaben niedrig: ${balance.toFixed(2)} € — vor Anrufabbruch aufladen.` : null,
       usageStats: {
-        dialedMinutesToday: 184,
-        costTodayEur: Number((184 * this.minuteCost).toFixed(2)),
-        dialedMinutesThisMonth: 4210,
-        costThisMonthEur: Number((4210 * this.minuteCost).toFixed(2)),
+        dialedMinutesToday: Math.round(usage.secToday / 60),
+        costTodayEur: Number(usage.costToday.toFixed(2)),
+        dialedMinutesThisMonth: Math.round(usage.secMonth / 60),
+        costThisMonthEur: Number(usage.costMonth.toFixed(2)),
       },
     };
   }
 
-  public topUpWallet(tenantId: string, amount: number) {
-    this.walletBalance = Number((this.walletBalance + amount).toFixed(2));
+  /** Credits the wallet and writes an immutable ledger entry. */
+  private async creditWallet(tenantId: string, amount: number, reference: { type: string; id: string | null; key: string; description: string }) {
+    const w = await this.db.query(
+      `UPDATE wallets SET balance = balance + $2, updated_at = NOW() WHERE tenant_id = $1 RETURNING id, balance`,
+      [tenantId, amount],
+    );
+    if (!w.rows[0]) throw new NotFoundException('Kein Guthabenkonto für diese Firma gefunden.');
+    await this.db.query(
+      `INSERT INTO ledger_entries (tenant_id, wallet_id, tx_type, amount, balance_after, reference_type, reference_id, idempotency_key, description)
+       VALUES ($1, $2, 'TOPUP', $3, $4, $5, $6, $7, $8)`,
+      [tenantId, w.rows[0].id, amount, w.rows[0].balance, reference.type, reference.id, reference.key, reference.description],
+    );
+    return Number(w.rows[0].balance);
+  }
+
+  public async topUpWallet(tenantId: string, amount: number, actorId?: string) {
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0 || value > 100000) {
+      throw new BadRequestException('Ungültiger Betrag.');
+    }
+    if (!this.useDb) throw new BadRequestException('Keine Datenbank konfiguriert.');
+    await this.creditWallet(tenantId, value, {
+      type: 'MANUAL_TOPUP',
+      id: null,
+      key: `manual-topup:${tenantId}:${Date.now()}:${randomInt(1e9)}`,
+      description: `Manuelle Aufladung${actorId ? ` durch ${actorId}` : ''}`,
+    });
     return this.getBalanceCosts(tenantId);
   }
 
@@ -164,120 +186,161 @@ export class FinancesService {
     return this.bankInfo;
   }
 
-  public getTopupRequests(tenantId: string): TopupRequest[] {
-    return this.inMemoryTopupRequests.filter((r) => r.tenantId === tenantId);
+  // ---------------------------------------------------------------- Top-up requests (bank transfer)
+  private mapTopup(r: any): TopupRequest {
+    return {
+      id: r.id,
+      tenantId: r.tenant_id,
+      amountEur: Number(r.amount_eur),
+      referenceCode: r.reference_code,
+      senderName: r.sender_name,
+      bankName: this.bankInfo.bankName,
+      accountHolder: this.bankInfo.accountHolder,
+      iban: this.bankInfo.iban,
+      notes: r.notes || '',
+      status: r.status,
+      createdAt: new Date(r.created_at).toISOString(),
+      approvedAt: r.approved_at ? new Date(r.approved_at).toISOString() : undefined,
+      approvedBy: r.approved_by_name || undefined,
+    };
+  }
+
+  private async findTopup(tenantId: string, id: string) {
+    if (!isUuid(id)) return null;
+    const res = await this.db.query(
+      `SELECT t.*, (SELECT COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name)) FROM users u WHERE u.id = t.approved_by) AS approved_by_name
+       FROM topup_requests t WHERE t.id = $1 AND t.tenant_id = $2`,
+      [id, tenantId],
+    );
+    return res.rows[0] ? this.mapTopup(res.rows[0]) : null;
+  }
+
+  public async getTopupRequests(tenantId: string): Promise<TopupRequest[]> {
+    if (!this.useDb) return [];
+    const res = await this.db.query(
+      `SELECT t.*, (SELECT COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name)) FROM users u WHERE u.id = t.approved_by) AS approved_by_name
+       FROM topup_requests t WHERE t.tenant_id = $1 ORDER BY t.created_at DESC LIMIT 200`,
+      [tenantId],
+    );
+    return res.rows.map((r: any) => this.mapTopup(r));
   }
 
   public async createTopupRequest(
     tenantId: string,
-    data: {
-      amountEur: number;
-      senderName: string;
-      notes?: string;
-      referenceCode?: string;
-    }
+    data: { amountEur: number; senderName: string; notes?: string; referenceCode?: string },
+    actorId?: string,
   ): Promise<TopupRequest> {
-    const id = `req-${randomUUID().slice(0, 8)}`;
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const referenceCode = data.referenceCode || `REF-CAL-${randomSuffix}`;
+    const amount = Number(data?.amountEur);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+      throw new BadRequestException('Bitte einen gültigen Betrag angeben.');
+    }
+    const senderName = String(data?.senderName || '').trim();
+    if (!senderName) throw new BadRequestException('Bitte den Namen des Überweisenden angeben.');
+    if (!this.useDb) throw new BadRequestException('Keine Datenbank konfiguriert.');
 
-    const request: TopupRequest = {
-      id,
-      tenantId,
-      amountEur: Number(data.amountEur || 250),
-      referenceCode,
-      senderName: data.senderName?.trim() || 'Müşteri / Havale Yapan',
-      bankName: this.bankInfo.bankName,
-      accountHolder: this.bankInfo.accountHolder,
-      iban: this.bankInfo.iban,
-      notes: data.notes?.trim() || '',
-      status: 'PENDING',
-      createdAt: new Date().toISOString(),
-    };
+    const referenceCode = `REF-CAL-${randomInt(100000, 999999)}`;
+    const ins = await this.db.query(
+      `INSERT INTO topup_requests (tenant_id, amount_eur, reference_code, sender_name, notes, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [tenantId, amount, referenceCode, senderName.slice(0, 200), String(data?.notes || '').trim() || null, isUuid(actorId) ? actorId : null],
+    );
+    const request = (await this.findTopup(tenantId, ins.rows[0].id))!;
 
-    this.inMemoryTopupRequests.unshift(request);
-
-    // Notify Admin via Telegram
-    const amountFormatted = request.amountEur.toFixed(2);
     const tgLines = [
       `💰 <b>YENİ HAVALE İLE BAKİYE YÜKLEME TALEBİ!</b>`,
       `━━━━━━━━━━━━━━━━━━━━━━━━━`,
       `👤 <b>Gönderen / Müşteri:</b> <code>${request.senderName}</code>`,
-      `💵 <b>Bildirilen Tutar:</b> <b>€${amountFormatted}</b> (~${(request.amountEur * 38).toLocaleString('tr-TR')} ₺)`,
+      `💵 <b>Bildirilen Tutar:</b> <b>€${request.amountEur.toFixed(2)}</b>`,
       `🏦 <b>Banka:</b> ${this.bankInfo.bankName}`,
       `💳 <b>Alıcı:</b> ${this.bankInfo.accountHolder}`,
       `📌 <b>Referans Kodu:</b> <code>${request.referenceCode}</code>`,
     ];
-    if (request.notes) {
-      tgLines.push(`📝 <b>Müşteri Notu:</b> <i>"${request.notes}"</i>`);
-    }
-    tgLines.push(
-      `━━━━━━━━━━━━━━━━━━━━━━━━━`,
-      `⏰ <b>Tarih:</b> ${new Date().toLocaleString('tr-TR')}`,
-      `⚡ Panodan "Onayla" butonuna basarak bakiyeyi aktarabilirsiniz.`
-    );
-
+    if (request.notes) tgLines.push(`📝 <b>Müşteri Notu:</b> <i>"${request.notes}"</i>`);
+    tgLines.push(`━━━━━━━━━━━━━━━━━━━━━━━━━`, `⏰ <b>Tarih:</b> ${new Date().toLocaleString('tr-TR')}`);
     this.telegramService.sendMessage(tgLines.join('\n')).catch(() => {});
-
     return request;
   }
 
   public async approveTopupRequest(
     tenantId: string,
     requestId: string,
-    approvedBy = 'Taha Eren Bal'
+    approvedBy?: string,
   ): Promise<{ success: boolean; request: TopupRequest; balance: any }> {
-    const request = this.inMemoryTopupRequests.find((r) => r.id === requestId && r.tenantId === tenantId);
-    if (!request) {
-      throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
-    }
-
+    if (!this.useDb) throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
+    const request = await this.findTopup(tenantId, requestId);
+    if (!request) throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
     if (request.status === 'APPROVED') {
-      return {
-        success: true,
-        request,
-        balance: this.getBalanceCosts(tenantId),
-      };
+      return { success: true, request, balance: await this.getBalanceCosts(tenantId) };
     }
+    if (request.status === 'REJECTED') throw new BadRequestException('Abgelehnte Anträge können nicht genehmigt werden.');
 
-    request.status = 'APPROVED';
-    request.approvedAt = new Date().toISOString();
-    request.approvedBy = approvedBy;
-
-    // Credit balance
-    this.walletBalance = Number((this.walletBalance + request.amountEur).toFixed(2));
-
-    // Telegram confirmation
-    const tgLines = [
-      `✅ <b>BAKİYE YÜKLEMESİ ONAYLANDI & YÜKLENDİ!</b>`,
-      `━━━━━━━━━━━━━━━━━━━━━━━━━`,
-      `👤 <b>Müşteri:</b> <code>${request.senderName}</code>`,
-      `💵 <b>Yüklenen Tutar:</b> +€${request.amountEur.toFixed(2)}`,
-      `💰 <b>Yeni Toplam Cüzdan Bakiyesi:</b> €${this.walletBalance.toFixed(2)}`,
-      `📌 <b>Referans:</b> ${request.referenceCode}`,
-      `👨‍💼 <b>Onaylayan:</b> ${approvedBy}`,
-      `⏰ <b>Onay Tarihi:</b> ${new Date().toLocaleString('tr-TR')}`,
-    ];
-    this.telegramService.sendMessage(tgLines.join('\n')).catch(() => {});
-
+    // Mark first (only a PENDING request can be approved) so a double click never credits twice
+    const upd = await this.db.query(
+      `UPDATE topup_requests SET status = 'APPROVED', approved_at = NOW(), approved_by = $3
+       WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING' RETURNING id`,
+      [requestId, tenantId, isUuid(approvedBy) ? approvedBy : null],
+    );
+    if (upd.rows[0]) {
+      const newBalance = await this.creditWallet(tenantId, request.amountEur, {
+        type: 'TOPUP_REQUEST',
+        id: requestId,
+        key: `topup-request:${requestId}`,
+        description: `Aufladung per Überweisung (${request.referenceCode}, ${request.senderName})`,
+      });
+      this.telegramService
+        .sendMessage(
+          [
+            `✅ <b>BAKİYE YÜKLEMESİ ONAYLANDI & YÜKLENDİ!</b>`,
+            `👤 <b>Müşteri:</b> <code>${request.senderName}</code>`,
+            `💵 <b>Yüklenen Tutar:</b> +€${request.amountEur.toFixed(2)}`,
+            `💰 <b>Yeni Bakiye:</b> €${newBalance.toFixed(2)}`,
+            `📌 <b>Referans:</b> ${request.referenceCode}`,
+          ].join('\n'),
+        )
+        .catch(() => {});
+    }
     return {
       success: true,
-      request,
-      balance: this.getBalanceCosts(tenantId),
+      request: (await this.findTopup(tenantId, requestId))!,
+      balance: await this.getBalanceCosts(tenantId),
     };
   }
 
   public async rejectTopupRequest(tenantId: string, requestId: string): Promise<TopupRequest> {
-    const request = this.inMemoryTopupRequests.find((r) => r.id === requestId && r.tenantId === tenantId);
-    if (!request) {
-      throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
-    }
-
-    request.status = 'REJECTED';
+    if (!this.useDb) throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
+    const upd = await this.db.query(
+      `UPDATE topup_requests SET status = 'REJECTED' WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING' RETURNING id`,
+      [isUuid(requestId) ? requestId : '00000000-0000-0000-0000-000000000000', tenantId],
+    );
+    const request = await this.findTopup(tenantId, requestId);
+    if (!request) throw new NotFoundException(`Bakiye yükleme talebi (${requestId}) bulunamadı.`);
+    if (!upd.rows[0] && request.status === 'APPROVED') throw new BadRequestException('Bereits genehmigt.');
     return request;
   }
 
-  public getCdrList(tenantId: string): CdrRecord[] {
-    return this.inMemoryCdr.filter((c) => c.tenantId === tenantId);
+  // ---------------------------------------------------------------- Call detail records
+  public async getCdrList(tenantId: string): Promise<CdrRecord[]> {
+    if (!this.useDb) return [];
+    const res = await this.db.query(
+      `SELECT c.id, c.tenant_id, c.callee_number, c.duration_seconds, c.cost_eur, c.start_time,
+              COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name), '—') AS agent_name,
+              COALESCE(w.code, c.amd_result, '—') AS outcome,
+              (SELECT r.s3_bucket || '/' || r.s3_key FROM call_recordings r WHERE r.call_id = c.id LIMIT 1) AS recording
+       FROM calls c LEFT JOIN users u ON u.id = c.agent_id LEFT JOIN wrapup_codes w ON w.id = c.wrapup_code_id
+       WHERE c.tenant_id = $1 ORDER BY c.start_time DESC LIMIT 500`,
+      [tenantId],
+    );
+    return res.rows.map((r: any) => ({
+      id: r.id,
+      tenantId: r.tenant_id,
+      agentName: r.agent_name,
+      calleeNumber: r.callee_number,
+      durationSeconds: r.duration_seconds || 0,
+      durationFormatted: mmss(r.duration_seconds || 0),
+      costEur: Number(r.cost_eur || 0),
+      outcome: r.outcome,
+      recordingUrl: r.recording || '',
+      timestamp: new Date(r.start_time).toISOString(),
+    }));
   }
 }

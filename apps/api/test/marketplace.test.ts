@@ -8,17 +8,22 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
   let db: DatabaseService;
   let pricingEngine: PricingEngineService;
   let walletLedger: WalletLedgerService;
+  let solarBuyer: any;
+  let vitalisBuyer: any;
   let connectors: ConnectorsService;
   let marketplace: MarketplaceService;
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = new DatabaseService();
     pricingEngine = new PricingEngineService();
     walletLedger = new WalletLedgerService(db);
     connectors = new ConnectorsService();
     marketplace = new MarketplaceService(db, pricingEngine, walletLedger, connectors, {} as any);
+    // The app ships no demo buyers: the tests create their own
+    solarBuyer = await marketplace.createBuyer(tenantId, { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'mock://solar' });
+    vitalisBuyer = await marketplace.createBuyer(tenantId, { name: 'Vitalis Pflege & Mobilität KG', projects: ['Treppenlift'], postEndpoint: 'mock://vitalis' });
   });
 
   describe('Dynamic Pricing Engine', () => {
@@ -166,7 +171,7 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
       const secondSale = marketplace.executeSecondarySale({
         tenantId,
         leadId,
-        secondaryBuyerId: 'buyer-0004-vitalis-care',
+        secondaryBuyerId: vitalisBuyer.id,
         discountFactor: 0.75, // Semi-exclusive discount
       });
 

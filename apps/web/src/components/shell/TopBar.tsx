@@ -30,7 +30,7 @@ export const TopBar: React.FC = () => {
   const [isCompanyMenuOpen, setIsCompanyMenuOpen] = useState(false);
 
   const isAgent = user?.mode === 'AGENT' || user?.role === 'Agent' || user?.role === 'AGENT';
-  const displayName = user?.firstName || user?.username || 'Murat2';
+  const displayName = user?.firstName || user?.username || '';
 
   if (isAgent) {
     return (
@@ -319,7 +319,7 @@ export const TopBar: React.FC = () => {
 
         <div className="flex items-center space-x-1.5 sm:space-x-2 bg-slate-800/60 border border-slate-700/60 px-2 sm:px-3 py-1 rounded-xl text-xs font-semibold text-slate-200 shadow-inner">
           <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0 animate-pulse"></span>
-          <span className="truncate max-w-[70px] sm:max-w-none">{user?.firstName || 'Erensamsun'}</span>
+          <span className="truncate max-w-[70px] sm:max-w-none">{user?.firstName || user?.username || ''}</span>
         </div>
 
         <span className="text-slate-600 hidden sm:inline">·</span>

@@ -1,160 +1,157 @@
-import { Controller, Get, Post, Patch, Body, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { OperationsService } from './operations.service.js';
+
+const MANAGERS = ['COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD'];
+const displayName = (user: any) => user?.name || user?.email || 'Mitarbeiter';
 
 @ApiTags('Operations, HR-Zeit, Rota & Collaboration')
 @Controller('operations')
+@UseGuards(RolesGuard)
 export class OperationsController {
   constructor(private readonly operationsService: OperationsService) {}
 
   // --- Shifts / Rota ---
   @Get('shifts')
-  @ApiOperation({ summary: 'Get shift schedule (Rota-Tafel) with conflict highlighting' })
-  async getShifts(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getShifts(tId);
+  @ApiOperation({ summary: 'Schichtplan (Rota-Tafel) mit Urlaubskonflikten' })
+  getShifts(@CurrentTenant() tenantId: string) {
+    return this.operationsService.getShifts(tenantId);
   }
 
   @Post('shifts')
-  @ApiOperation({ summary: 'Create shift with automatic leave conflict check' })
-  async createShift(@Body() body: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+  @Roles(...MANAGERS)
+  @ApiOperation({ summary: 'Schicht anlegen (mit Urlaubskonflikt-Prüfung)' })
+  createShift(@Body() body: any, @CurrentTenant() tenantId: string) {
     return this.operationsService.createShift({
-      tenantId: tId,
-      teamName: body.teamName || 'Outbound Team',
-      userId: body.userId,
-      userName: body.userName || 'Mitarbeiter',
-      date: body.date,
-      startTime: body.startTime,
-      endTime: body.endTime,
+      tenantId,
+      teamName: body?.teamName || '—',
+      userId: body?.userId,
+      userName: body?.userName || '',
+      date: body?.date,
+      startTime: body?.startTime,
+      endTime: body?.endTime,
     });
   }
 
   // --- HR-Zeit Tracking ---
   @Get('hr-time')
-  @ApiOperation({ summary: 'Get HR time entries and daily/weekly totals' })
-  async getTimeEntries(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getTimeEntries(tId);
+  @ApiOperation({ summary: 'Zeiteinträge' })
+  getTimeEntries(@CurrentTenant() tenantId: string) {
+    return this.operationsService.getTimeEntries(tenantId);
   }
 
   @Post('hr-time/clock-in')
-  @ApiOperation({ summary: 'Clock in employee' })
-  async clockIn(@Body('userId') userId: string, @Body('userName') userName: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.clockIn(tId, userId || 'agent-default', userName || 'Agent');
+  @ApiOperation({ summary: 'Einstempeln (angemeldeter Benutzer)' })
+  clockIn(@CurrentUser() user: any, @CurrentTenant() tenantId: string) {
+    return this.operationsService.clockIn(tenantId, user.id, displayName(user));
   }
 
   @Post('hr-time/clock-out')
-  @ApiOperation({ summary: 'Clock out employee with break duration' })
-  async clockOut(@Body('userId') userId: string, @Body('breakMinutes') breakMinutes: number, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.clockOut(tId, userId || 'agent-default', breakMinutes);
+  @ApiOperation({ summary: 'Ausstempeln mit Pausendauer (angemeldeter Benutzer)' })
+  clockOut(@Body('breakMinutes') breakMinutes: number, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
+    return this.operationsService.clockOut(tenantId, user.id, breakMinutes);
   }
 
   @Post('hr-time/:id/approve')
-  @ApiOperation({ summary: 'Approve time entry by manager' })
-  async approveTimeEntry(@Param('id') id: string, @CurrentUser() user: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.approveTimeEntry(tId, id, user?.name || 'Manager');
+  @Roles(...MANAGERS)
+  @ApiOperation({ summary: 'Zeiteintrag freigeben' })
+  approveTimeEntry(@Param('id') id: string, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
+    return this.operationsService.approveTimeEntry(tenantId, id, user.id);
   }
 
   // --- Leaves / Vacation ---
   @Get('vacation')
-  @ApiOperation({ summary: 'Get vacation and leave requests' })
-  async getLeaves(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getLeaves(tId);
+  @ApiOperation({ summary: 'Urlaubs- und Abwesenheitsanträge' })
+  getLeaves(@CurrentTenant() tenantId: string) {
+    return this.operationsService.getLeaves(tenantId);
   }
 
   @Post('vacation')
-  @ApiOperation({ summary: 'Submit vacation / leave request' })
-  async requestLeave(@Body() body: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+  @ApiOperation({ summary: 'Urlaubsantrag stellen (angemeldeter Benutzer)' })
+  requestLeave(@Body() body: any, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
     return this.operationsService.requestLeave({
-      tenantId: tId,
-      userId: body.userId || 'agent-default',
-      userName: body.userName || 'Mitarbeiter',
-      startDate: body.startDate,
-      endDate: body.endDate,
-      leaveType: body.leaveType || 'URLAUB',
-      reason: body.reason,
+      tenantId,
+      userId: user.id,
+      userName: displayName(user),
+      startDate: body?.startDate,
+      endDate: body?.endDate,
+      leaveType: body?.leaveType || 'URLAUB',
+      reason: body?.reason,
     });
   }
 
   @Patch('vacation/:id/status')
-  @ApiOperation({ summary: 'Approve or reject leave request' })
-  async updateLeaveStatus(
+  @Roles(...MANAGERS)
+  @ApiOperation({ summary: 'Urlaubsantrag genehmigen oder ablehnen' })
+  updateLeaveStatus(
     @Param('id') id: string,
     @Body('status') status: 'APPROVED' | 'REJECTED',
-    @CurrentTenant() tenantId?: string
+    @CurrentUser() user: any,
+    @CurrentTenant() tenantId: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.updateLeaveStatus(tId, id, status);
+    return this.operationsService.updateLeaveStatus(tenantId, id, status, user.id);
   }
 
   // --- Bonuses ---
   @Get('bonuses')
-  @ApiOperation({ summary: 'Get bonus awards and achievements' })
-  async getBonuses(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getBonusAwards(tId);
+  @ApiOperation({ summary: 'Prämien' })
+  getBonuses(@CurrentTenant() tenantId: string) {
+    return this.operationsService.getBonusAwards(tenantId);
   }
 
   @Post('bonuses')
-  @ApiOperation({ summary: 'Award performance bonus to agent' })
-  async awardBonus(@Body() body: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+  @Roles(...MANAGERS)
+  @ApiOperation({ summary: 'Prämie vergeben' })
+  awardBonus(@Body() body: any, @CurrentTenant() tenantId: string) {
     return this.operationsService.awardBonus({
-      tenantId: tId,
-      userId: body.userId,
-      userName: body.userName,
-      ruleName: body.ruleName,
-      amount: body.amount,
-      referenceId: body.referenceId,
+      tenantId,
+      userId: body?.userId,
+      userName: body?.userName || '',
+      ruleName: body?.ruleName,
+      amount: body?.amount,
+      referenceId: body?.referenceId,
     });
   }
 
   // --- Announcements ---
   @Get('announcements')
-  @ApiOperation({ summary: 'Get announcements board with pinned items' })
-  async getAnnouncements(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getAnnouncements(tId);
+  @ApiOperation({ summary: 'Ankündigungen' })
+  getAnnouncements(@CurrentTenant() tenantId: string) {
+    return this.operationsService.getAnnouncements(tenantId);
   }
 
   @Post('announcements')
-  @ApiOperation({ summary: 'Post new company announcement' })
-  async createAnnouncement(@Body() body: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+  @Roles(...MANAGERS)
+  @ApiOperation({ summary: 'Ankündigung veröffentlichen' })
+  createAnnouncement(@Body() body: any, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
     return this.operationsService.createAnnouncement({
-      tenantId: tId,
-      title: body.title,
-      content: body.content,
-      isPinned: body.isPinned ?? false,
-      authorName: body.authorName || 'Geschäftsleitung',
+      tenantId,
+      title: body?.title,
+      content: body?.content,
+      isPinned: body?.isPinned ?? false,
+      authorName: displayName(user),
+      authorId: user.id,
     });
   }
 
   // --- Chat ---
   @Get('chat')
-  @ApiOperation({ summary: 'Get chat messages for channel' })
-  async getChatMessages(@Query('channelId') channelId: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.operationsService.getMessages(tId, channelId || 'general');
+  @ApiOperation({ summary: 'Chat-Nachrichten eines Kanals' })
+  getChatMessages(@Query('channelId') channelId: string, @CurrentTenant() tenantId: string) {
+    return this.operationsService.getMessages(tenantId, channelId || 'general');
   }
 
   @Post('chat')
-  @ApiOperation({ summary: 'Send chat message' })
-  async sendMessage(@Body() body: any, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+  @ApiOperation({ summary: 'Chat-Nachricht senden (angemeldeter Benutzer)' })
+  sendMessage(@Body() body: any, @CurrentUser() user: any, @CurrentTenant() tenantId: string) {
     return this.operationsService.sendMessage({
-      tenantId: tId,
-      channelId: body.channelId || 'general',
-      senderId: body.senderId || 'user-default',
-      senderName: body.senderName || 'Mitarbeiter',
-      message: body.message,
+      tenantId,
+      channelId: body?.channelId || 'general',
+      senderId: user.id,
+      senderName: displayName(user),
+      message: body?.message,
     });
   }
 }

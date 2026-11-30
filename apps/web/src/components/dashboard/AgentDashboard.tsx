@@ -66,13 +66,20 @@ export const AgentDashboard: React.FC = () => {
   const { user } = useAuth();
   const { locale, setLocale } = useI18n();
 
-  const agentName = user?.firstName || user?.username || 'Murat2';
-  const assignedCallerId = user?.callerIdNumber || '+494042925873';
+  const agentName = user?.firstName || user?.username || '';
+  const assignedCallerId = user?.callerIdNumber || '—';
 
   // Left Dial Card State
   const [activeTab, setActiveTab] = useState<'MANUELL' | 'SON48' | 'SCHWEBEND'>('MANUELL');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [selectedCampaign, setSelectedCampaign] = useState('');
+  const [campaignOptions, setCampaignOptions] = useState<string[]>([]);
+  useEffect(() => {
+    fetch('/api/projects')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => setCampaignOptions(Array.isArray(rows) ? rows.map((p: any) => p.name).filter(Boolean) : []))
+      .catch(() => setCampaignOptions([]));
+  }, []);
   const [isDialing, setIsDialing] = useState(false);
   const [isOnCall, setIsOnCall] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
@@ -229,8 +236,8 @@ export const AgentDashboard: React.FC = () => {
       const newRec: SaleRecord = {
         id: 'sale-' + Date.now(),
         customerName: phoneNumber || 'Neuer Kunde',
-        project: selectedCampaign || 'Photovoltaik',
-        amount: '450.00 €',
+        project: selectedCampaign || '—',
+        amount: '—',
         time: new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
         status: 'Bestätigt',
       };
@@ -291,7 +298,7 @@ export const AgentDashboard: React.FC = () => {
         id: 'lead-' + Date.now(),
         customerName: `${newFirstName} ${newLastName}`.trim(),
         project: newProject,
-        amount: '450.00 €',
+        amount: '—',
         time: new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
         status: 'Neu erfasst',
       };
@@ -532,9 +539,9 @@ export const AgentDashboard: React.FC = () => {
                   className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base sm:text-xs text-slate-700 appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
                 >
                   <option value="">— Kampagne wählen —</option>
-                  <option value="Photovoltaik DE 2026">Photovoltaik DE 2026 (Offen)</option>
-                  <option value="Wärmepumpe Direkt">Wärmepumpe Direkt (Offen)</option>
-                  <option value="Izmir Inbound Support">Izmir Inbound Support</option>
+                  {campaignOptions.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5 pointer-events-none" />
               </div>

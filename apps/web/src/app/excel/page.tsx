@@ -61,23 +61,6 @@ export default function ExcelCenterPage() {
   const [editConsentText, setEditConsentText] = useState('');
   const [isReprocessing, setIsReprocessing] = useState(false);
 
-  // Sample CSV presets for 1-click testing
-  const sampleValidCsv = `Vorname,Nachname,Telefon,Email,PLZ,Ort,Quelle,Werbeeinwilligung,OptIn
-Tobias,Renner,0176 11223344,t.renner@energie.de,80333,München,Google Ads,"Ich willige ein, von Partnern bezüglich PV angerufen zu werden.",2026-10-28T10:00:00Z
-Martina,Kraus,089 99887766,m.kraus@web.de,81675,München,Facebook Ads,"Ausdrückliche Werbeeinwilligung telefonisch erteilt.",2026-10-28T10:30:00Z`;
-
-  const sampleMalformedCsv = `Vorname,Nachname,Telefon,Email,PLZ,Ort,Quelle,Werbeeinwilligung,OptIn
-,Becker,0170 5544332,b@test.de,70173,Stuttgart,Ads,"Einwilligung erteilt",2026-10-28T09:00:00Z
-Stefan,Mueller,INVALID_PHONE_123,s@test.de,10115,Berlin,Ads,"Einwilligung erteilt",2026-10-28T09:15:00Z
-Laura,Schmidt,0152 77665544,l@test.de,20095,Hamburg,Ads,"",2026-10-28T09:30:00Z`;
-
-  const handleLoadSample = (type: 'valid' | 'malformed') => {
-    const text = type === 'valid' ? sampleValidCsv : sampleMalformedCsv;
-    setCsvContent(text);
-    setFileName(type === 'valid' ? 'leads_valide.csv' : 'leads_quarantaene_test.csv');
-    parseCsv(text);
-  };
-
   const parseCsv = async (contentToParse?: string) => {
     const raw = contentToParse || csvContent;
     if (!raw.trim()) return;
@@ -322,26 +305,6 @@ Laura,Schmidt,0152 77665544,l@test.de,20095,Hamburg,Ads,"",2026-10-28T09:30:00Z`
                   <p className="text-[11px] text-slate-400 mt-0.5">oder Datei vom Computer wählen</p>
                 </div>
 
-                {/* Preset Testing Buttons */}
-                <div className="space-y-1.5 pt-1">
-                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">
-                    Schnelltests (1-Klick Demo):
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      onClick={() => handleLoadSample('valid')}
-                      className="px-2 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-semibold hover:bg-emerald-100 transition text-center"
-                    >
-                      Valide Testdaten
-                    </button>
-                    <button
-                      onClick={() => handleLoadSample('malformed')}
-                      className="px-2 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-semibold hover:bg-rose-100 transition text-center"
-                    >
-                      Quarantäne-Testdaten
-                    </button>
-                  </div>
-                </div>
               </div>
 
               {/* Execution Summary Report Card */}

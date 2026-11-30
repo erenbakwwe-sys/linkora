@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 
 export interface Wallet {
   id: string;
@@ -37,27 +37,50 @@ export class WalletLedgerService {
   }
 
   private seedDefaultWallets() {
-    // Platform tenant wallet
-    this.inMemoryWallets.set('11111111-1111-1111-1111-111111111111', {
-      id: 'wallet-tenant-main',
-      tenantId: '11111111-1111-1111-1111-111111111111',
-      balance: 1450.5,
-      creditLimit: 500.0,
-      currency: 'EUR',
-      isLocked: false,
-      lowBalanceThreshold: 10.0,
-    });
+    // No demo wallets: real balances live in the wallets table (see getWalletFromDb)
+  }
 
-    // Sample Buyer Wallet (Solar Direkt GmbH)
-    this.inMemoryWallets.set('buyer-solar-direkt-wallet', {
-      id: 'wallet-buyer-1',
-      tenantId: '11111111-1111-1111-1111-111111111111',
-      balance: 2800.0,
-      creditLimit: 1000.0,
-      currency: 'EUR',
-      isLocked: false,
-      lowBalanceThreshold: 50.0,
-    });
+  /** Real wallet of a tenant (wallets table). */
+  public async getWalletFromDb(tenantId: string) {
+    if (!isDatabaseConfigured()) return null;
+    const res = await this.db.query(
+      `SELECT w.id, w.tenant_id, w.balance, w.credit_limit, w.currency, w.is_locked, t.low_balance_threshold_eur
+       FROM wallets w JOIN tenants t ON t.id = w.tenant_id WHERE w.tenant_id = $1`,
+      [tenantId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      tenantId: r.tenant_id,
+      balance: Number(r.balance),
+      creditLimit: Number(r.credit_limit),
+      currency: r.currency,
+      isLocked: r.is_locked,
+      lowBalanceThreshold: Number(r.low_balance_threshold_eur),
+    };
+  }
+
+  /** Real ledger (ledger_entries table). */
+  public async getLedgerFromDb(tenantId: string) {
+    if (!isDatabaseConfigured()) return [];
+    const res = await this.db.query(
+      `SELECT * FROM ledger_entries WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 500`,
+      [tenantId],
+    );
+    return res.rows.map((r: any) => ({
+      id: r.id,
+      tenantId: r.tenant_id,
+      walletId: r.wallet_id,
+      txType: r.tx_type,
+      amount: Number(r.amount),
+      balanceAfter: Number(r.balance_after),
+      referenceType: r.reference_type,
+      referenceId: r.reference_id,
+      idempotencyKey: r.idempotency_key,
+      description: r.description,
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
   }
 
   public getWallet(tenantOrWalletId: string): Wallet {
@@ -71,8 +94,8 @@ export class WalletLedgerService {
       wallet = {
         id: `wallet-${randomUUID()}`,
         tenantId: tenantOrWalletId,
-        balance: 500.0,
-        creditLimit: 200.0,
+        balance: 0,
+        creditLimit: 0,
         currency: 'EUR',
         isLocked: false,
         lowBalanceThreshold: 10.0,

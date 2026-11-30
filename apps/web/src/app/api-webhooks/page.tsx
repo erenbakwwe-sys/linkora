@@ -451,7 +451,7 @@ export default function ApiWebhooksPage() {
                         <td className="py-3 px-4">
                           <span className="font-semibold text-slate-800 flex items-center gap-1">
                             <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                            {d.buyerId === 'buyer-0005-aroundhome' || d.buyerId.includes('aroundhome')
+                            {d.buyerId === 'buyer-aroundhome' || d.buyerId.includes('aroundhome')
                               ? 'Aroundhome GmbH'
                               : d.buyerId}
                           </span>

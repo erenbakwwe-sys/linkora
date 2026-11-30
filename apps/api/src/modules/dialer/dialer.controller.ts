@@ -127,8 +127,14 @@ export class CampaignsController {
 
   @Post('set-count')
   @ApiOperation({ summary: 'Set total number of visible campaigns' })
-  async setCampaignCount(@Body('count') count: number) {
-    return this.campaignsService.setCampaignCount(count);
+  async setCampaignCount(@Body('count') count: number, @CurrentTenant() tenantId: string) {
+    return this.campaignsService.setCampaignCount(count, tenantId);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Create a dialer campaign for a project' })
+  async createCampaign(@Body() body: any, @CurrentTenant() tenantId: string) {
+    return this.campaignsService.createCampaign(tenantId, body);
   }
 
   @Get()

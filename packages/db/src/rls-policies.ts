@@ -20,7 +20,7 @@ export const RLS_TENANT_TABLES = [
   'agent_status_log', 'callbacks', 'dnc_entries', 'outbox_events',
   'webhook_endpoints', 'webhook_deliveries', 'shifts', 'time_entries',
   'leave_requests', 'bonus_rules', 'bonus_awards', 'announcements',
-  'chat_channels', 'chat_messages',
+  'chat_channels', 'chat_messages', 'topup_requests',
 ];
 
 export const RLS_POLICY_SQL = `
@@ -98,4 +98,28 @@ export const SCHEMA_PATCH_SQL = `
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(150);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS team VARCHAR(100);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS caller_id_number VARCHAR(50);
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS revenue_share_percent NUMERIC(5, 2) NOT NULL DEFAULT 70;
+
+CREATE TABLE IF NOT EXISTS topup_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    amount_eur NUMERIC(12, 2) NOT NULL,
+    reference_code VARCHAR(50) NOT NULL,
+    sender_name VARCHAR(200) NOT NULL,
+    notes TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    created_by UUID REFERENCES users(id),
+    approved_by UUID REFERENCES users(id),
+    approved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE topup_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE topup_requests FORCE ROW LEVEL SECURITY;
+DO $tp$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'topup_requests' AND policyname = 'topup_requests_tenant_isolation') THEN
+        CREATE POLICY topup_requests_tenant_isolation ON topup_requests FOR ALL USING (app.is_accessible_tenant(tenant_id));
+    END IF;
+END;
+$tp$;
 `;

@@ -1,4 +1,6 @@
-import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { normalizePhoneNumber } from '@linkora/shared';
+import { CurrentTenant } from '../../common/guards/user.decorator.js';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { DatabaseService } from '../../common/services/database.service.js';
@@ -26,6 +28,38 @@ export class SystemController {
   @ApiOperation({ summary: 'Legt die echten Stammdaten an (idempotent, keine Demo-Daten)' })
   runBootstrap() {
     return this.bootstrap.run();
+  }
+
+  /**
+   * Re-normalizes lead phone numbers from the original input (e.g. partner numbers sent as
+   * "4917…" that were stored as "+4949…"). Dry run by default; writes only with ?apply=true.
+   */
+  @Post('repair-phones')
+  @ApiOperation({ summary: 'Telefonnummern neu normalisieren (Standard: nur Vorschau, ?apply=true schreibt)' })
+  async repairPhones(@CurrentTenant() tenantId: string, @Query('apply') apply?: string) {
+    const rows = await this.db.query(
+      `SELECT id, first_name, last_name, phone_raw, phone_e164, line_type,
+              extra_data->'partnerPayload'->>'telefon' AS partner_phone
+       FROM leads WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    const changes: any[] = [];
+    for (const r of rows.rows) {
+      const source = r.partner_phone || r.phone_raw;
+      const n = normalizePhoneNumber(String(source || ''), 'DE');
+      if (n.isValid && n.e164 && n.e164 !== r.phone_e164) {
+        changes.push({ id: r.id, name: `${r.first_name} ${r.last_name}`, input: source, from: r.phone_e164, to: n.e164, lineType: n.lineType });
+      }
+    }
+    if (apply === 'true') {
+      for (const c of changes) {
+        await this.db.query(
+          `UPDATE leads SET phone_e164 = $1, line_type = $2, updated_at = NOW() WHERE id = $3 AND tenant_id = $4`,
+          [c.to, c.lineType, c.id, tenantId],
+        );
+      }
+    }
+    return { applied: apply === 'true', checked: rows.rows.length, changed: changes.length, changes };
   }
 
   @Get('health')

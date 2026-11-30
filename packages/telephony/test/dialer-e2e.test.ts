@@ -135,7 +135,11 @@ describe('Phase 2: End-to-End Mock Campaign & Dialer Session Tests', () => {
 
   describe('3. Live Campaign Pacing Slider', () => {
     it('should update campaign Tempo 1-10 in real-time and recalculate lines', async () => {
-      const campaignId = 'aaaaaaaa-1111-0000-0000-000000000001';
+      const created = await campaignsService.createCampaign(tenantId, {
+        name: 'Test-Kampagne',
+        projectId: '22222222-2222-2222-2222-222222222222',
+      });
+      const campaignId = created.id;
 
       // Update to Tempo 8
       const updated = await campaignsService.updateTempo(tenantId, campaignId, 8);

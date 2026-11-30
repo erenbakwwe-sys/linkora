@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
+import { useAuth } from '@/context/AuthContext';
 import {
   Calendar,
   Plus,
@@ -23,11 +24,14 @@ interface LeaveItem {
 }
 
 export default function VacationPage() {
+  const { user } = useAuth();
+  const myName = user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username || user.email : '';
   const [leaves, setLeaves] = useState<LeaveItem[]>([]);
-  const [startDate, setStartDate] = useState('2026-11-15');
-  const [endDate, setEndDate] = useState('2026-11-18');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [startDate, setStartDate] = useState(todayIso);
+  const [endDate, setEndDate] = useState(todayIso);
   const [leaveType, setLeaveType] = useState('URLAUB');
-  const [reason, setReason] = useState('Erholungsurlaub');
+  const [reason, setReason] = useState('');
 
   const fetchLeaves = () => {
     fetch('/api/operations/vacation')
@@ -49,8 +53,6 @@ export default function VacationPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: '99999999-0000-0000-0000-000000000006',
-          userName: 'Erensamsun',
           startDate,
           endDate,
           leaveType,
@@ -102,7 +104,7 @@ export default function VacationPage() {
               <input
                 type="text"
                 disabled
-                value="Erensamsun (Agent)"
+                value={myName}
                 className="w-full border rounded-lg p-2 bg-slate-50 text-slate-600"
               />
             </div>

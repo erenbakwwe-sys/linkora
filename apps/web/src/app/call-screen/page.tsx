@@ -196,23 +196,29 @@ export default function CallScreenPage() {
   };
 
   // Start Auto Dialer
-  const handleStartAutoDial = () => {
-    setAutoDialActive(true);
-    showToast('Auto-Dialer gestartet. System wählt automatisch...');
-    setTimeout(() => {
-      setPhoneNumber('+49 171 8923019');
-      setFormPhone('+49 171 8923019');
-      setFirstName('Klaus');
-      setLastName('Schneider');
-      setPostalCode('80331');
-      setCity('München');
-      setStreetAddress('Maximilianstr. 14');
-      setProject('Photovoltaik');
-      setIsOnCall(true);
-      setCallDuration(0);
-      setAudioStatus('● Ses: Bağlı (WebRTC HD)');
-      setCallsToday((prev) => prev + 1);
-    }, 2000);
+  const handleStartAutoDial = async () => {
+    try {
+      const res = await fetch('/api/leads?status=NEW&limit=1');
+      const body = res.ok ? await res.json() : null;
+      const lead = Array.isArray(body?.data) ? body.data[0] : null;
+      if (!lead) {
+        showToast('Keine offenen Leads (Status NEU) zum Anrufen vorhanden.');
+        return;
+      }
+      const num = lead.phone_e164 || lead.phone_raw || '';
+      setAutoDialActive(true);
+      setPhoneNumber(num);
+      setFormPhone(num);
+      setFirstName(lead.first_name || '');
+      setLastName(lead.last_name || '');
+      setPostalCode(lead.postal_code || '');
+      setCity(lead.city || '');
+      setStreetAddress([lead.street, lead.house_number].filter(Boolean).join(' '));
+      setProject(lead.project_name || '');
+      showToast(`Nächster Lead geladen: ${[lead.first_name, lead.last_name].filter(Boolean).join(' ')} – bitte wählen.`);
+    } catch {
+      showToast('Leads konnten nicht geladen werden.');
+    }
   };
 
   // Pause Auto Dialer

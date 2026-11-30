@@ -32,7 +32,7 @@ interface LeadStatItem {
 }
 
 export default function ProjectsPage() {
-  const [activeCompany, setActiveCompany] = useState('Calendra');
+  const [activeCompany, setActiveCompany] = useState('');
   const [activeProjectTypes, setActiveProjectTypes] = useState<ProjectTypeItem[]>([]);
   const [availableGlobalTypes, setAvailableGlobalTypes] = useState<string[]>([]);
   const [teamDistribution, setTeamDistribution] = useState<Record<string, string[]>>({});
@@ -40,17 +40,7 @@ export default function ProjectsPage() {
     totalLeads: number;
     companyName: string;
     items: LeadStatItem[];
-  }>({
-    totalLeads: 469,
-    companyName: 'Calendra',
-    items: [
-      { name: 'PV-DAA', count: 1, percentage: 0.2 },
-      { name: 'Treppenlift-Aroundhome', count: 396, percentage: 84.4 },
-      { name: 'Treppenlift-Leadnavigator', count: 0, percentage: 0 },
-      { name: 'Treppenlift-Leadnodes', count: 3, percentage: 0.6 },
-      { name: 'WP-Aroundhome', count: 1, percentage: 0.2 },
-    ],
-  });
+  }>({ totalLeads: 0, companyName: '', items: [] });
 
   // Selected Team for Assignment
   const [selectedTeam, setSelectedTeam] = useState<string>('');
@@ -72,7 +62,7 @@ export default function ProjectsPage() {
       const res = await fetch('/api/projects/management-data');
       if (res.ok) {
         const data = await res.json();
-        setActiveCompany(data.activeCompany || 'Calendra');
+        setActiveCompany(data.activeCompany || '');
         setActiveProjectTypes(data.activeProjectTypes || []);
         setAvailableGlobalTypes(data.availableGlobalTypes || []);
         setTeamDistribution(data.teamDistribution || {});
@@ -287,10 +277,9 @@ export default function ProjectsPage() {
                   className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:bg-white"
                 >
                   <option value="">-- Team wählen --</option>
-                  <option value="MD-Team">MD-Team</option>
-                  <option value="Testcalendra">Testcalendra</option>
-                  <option value="Izmir Core">Izmir Core</option>
-                  <option value="Solar Direkt">Solar Direkt</option>
+                  {Object.keys(teamDistribution).map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
                 </select>
               </div>
 

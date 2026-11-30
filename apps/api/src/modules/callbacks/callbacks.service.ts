@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { CallbackCreateInput } from '@linkora/shared';
 
 export interface CallbackItemDto {
@@ -39,7 +39,7 @@ export class CallbacksService {
         [tenantId]
       );
 
-      if (res.rows.length > 0) {
+      {
         const now = new Date();
         return res.rows.map((r: any) => {
           const sched = new Date(r.scheduled_at);
@@ -66,44 +66,10 @@ export class CallbacksService {
           };
         });
       }
-    } catch {
-      // DB offline
+    } catch (err) {
+      if (isDatabaseConfigured()) throw err;
     }
-
-    // Default sample callbacks matching seeded demo data
-    const now = new Date();
-    return [
-      {
-        id: '98989898-0000-0000-0000-000000000002',
-        leadId: '77777777-0000-0000-0000-000000000001',
-        customerName: 'Maximilian Weber',
-        phoneE164: '+491714567890',
-        projectName: 'Photovoltaik',
-        scheduledAt: new Date(now.getTime() - 30 * 60000).toISOString(),
-        timezone: 'Europe/Berlin',
-        notes: 'Dringend: Detailfragen zum Speicherangebot klären',
-        status: 'PENDING',
-        assignedUserName: 'Erensamsun Aydin',
-        isOverdue: true,
-        dueLabelDe: 'Überfällig (30 Min)',
-        dueLabelTr: 'Gecikmiş (30 dk)',
-      },
-      {
-        id: '98989898-0000-0000-0000-000000000001',
-        leadId: '77777777-0000-0000-0000-000000000002',
-        customerName: 'Claudia Fischer',
-        phoneE164: '+49407654321',
-        projectName: 'Wärmepumpe',
-        scheduledAt: new Date(now.getTime() + 120 * 60000).toISOString(),
-        timezone: 'Europe/Berlin',
-        notes: 'Kunde wünscht Rückruf nach 16:30 Uhr wegen Ehepartner',
-        status: 'PENDING',
-        assignedUserName: 'Umut Kaya',
-        isOverdue: false,
-        dueLabelDe: 'In 120 Min (16:30 Uhr)',
-        dueLabelTr: '120 dk içinde (16:30)',
-      },
-    ];
+    return [];
   }
 
   async createCallback(tenantId: string, input: CallbackCreateInput) {
@@ -114,8 +80,8 @@ export class CallbacksService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')`,
         [id, tenantId, input.leadId, input.assignedUserId || null, input.scheduledAt, input.timezone, input.notes || '']
       );
-    } catch {
-      // Memory fallback
+    } catch (err) {
+      if (isDatabaseConfigured()) throw err;
     }
 
     return {
@@ -132,8 +98,8 @@ export class CallbacksService {
         `UPDATE callbacks SET status = 'COMPLETED' WHERE id = $1 AND tenant_id = $2`,
         [callbackId, tenantId]
       );
-    } catch {
-      // Memory fallback
+    } catch (err) {
+      if (isDatabaseConfigured()) throw err;
     }
     return { success: true, message: 'Rückruf abgeschlossen.' };
   }

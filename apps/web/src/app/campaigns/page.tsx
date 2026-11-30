@@ -41,73 +41,11 @@ interface CampaignItem {
 }
 
 export default function CampaignsPage() {
-  const [activeCompany, setActiveCompany] = useState('Calendra');
-  const [campaignCountInput, setCampaignCountInput] = useState('4');
+  const [activeCompany, setActiveCompany] = useState('');
+  const [campaignCountInput, setCampaignCountInput] = useState('0');
   const [countLoading, setCountLoading] = useState(false);
-  const [availableTeams, setAvailableTeams] = useState<string[]>([
-    'Testcalendra',
-    'MD-Team',
-    'Izmir Core',
-    'Solar Direkt',
-  ]);
-  const [campaigns, setCampaigns] = useState<CampaignItem[]>([
-    {
-      id: 'camp-1',
-      number: 1,
-      name: 'Kampanya 1',
-      companyName: 'Linkora',
-      status: 'Offen',
-      isActive: true,
-      tempo: 5,
-      teams: [],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [],
-    },
-    {
-      id: 'camp-2',
-      number: 2,
-      name: 'Kampanya 2',
-      companyName: 'Linkora',
-      status: 'Offen',
-      isActive: true,
-      tempo: 5,
-      teams: [],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [],
-    },
-    {
-      id: 'camp-3',
-      number: 3,
-      name: 'Kampanya 3',
-      companyName: 'Linkora',
-      status: 'Offen',
-      isActive: true,
-      tempo: 5,
-      teams: [],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [],
-    },
-    {
-      id: 'camp-4',
-      number: 4,
-      name: 'Kampanya 4',
-      companyName: 'Linkora',
-      status: 'Offen',
-      isActive: true,
-      tempo: 5,
-      teams: [],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [],
-    },
-  ]);
+  const [availableTeams, setAvailableTeams] = useState<string[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [uploadPackageName, setUploadPackageName] = useState<Record<string, string>>({});
@@ -124,11 +62,9 @@ export default function CampaignsPage() {
       if (res.ok) {
         const data = await res.json();
         if (data.activeCompany) setActiveCompany(data.activeCompany);
-        if (data.campaignCount) setCampaignCountInput(String(data.campaignCount));
+        if (typeof data.campaignCount === 'number') setCampaignCountInput(String(data.campaignCount));
         if (Array.isArray(data.availableTeams)) setAvailableTeams(data.availableTeams);
-        if (Array.isArray(data.campaigns) && data.campaigns.length > 0) {
-          setCampaigns(data.campaigns);
-        }
+        if (Array.isArray(data.campaigns)) setCampaigns(data.campaigns);
       }
     } catch (err) {
       console.error('Failed to load campaigns:', err);
@@ -140,7 +76,7 @@ export default function CampaignsPage() {
   }, []);
 
   const handleSaveCount = async () => {
-    const countNum = parseInt(campaignCountInput, 10) || 4;
+    const countNum = parseInt(campaignCountInput, 10) || 0;
     setCountLoading(true);
     try {
       const res = await fetch('/api/campaigns/set-count', {
@@ -154,31 +90,7 @@ export default function CampaignsPage() {
         showToast(`Kampagnenanzahl auf ${countNum} gespeichert.`);
       }
     } catch {
-      // Local fallback
-      setCampaigns((prev) => {
-        if (countNum <= prev.length) {
-          return prev.slice(0, countNum);
-        }
-        const next = [...prev];
-        for (let i = prev.length + 1; i <= countNum; i++) {
-          next.push({
-            id: `camp-${i}`,
-            number: i,
-            name: `Kampanya ${i}`,
-            companyName: 'Linkora',
-            status: 'Offen',
-            isActive: true,
-            tempo: 5,
-            teams: [],
-            dataPackagesCount: 0,
-            contactsCount: 0,
-            newContactsCount: 0,
-            dataPackages: [],
-          });
-        }
-        return next;
-      });
-      showToast(`Kampagnenanzahl auf ${countNum} aktualisiert.`);
+      showToast('Kampagnenanzahl konnte nicht gespeichert werden.');
     } finally {
       setCountLoading(false);
     }

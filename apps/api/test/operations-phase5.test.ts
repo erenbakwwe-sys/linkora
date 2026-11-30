@@ -22,8 +22,8 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
   });
 
   describe('Rota-Tafel & Shift Conflict Detection Engine', () => {
-    it('should schedule normal shift without conflict', () => {
-      const shift = operations.createShift({
+    it('should schedule normal shift without conflict', async () => {
+      const shift = await operations.createShift({
         tenantId,
         teamName: 'Outbound Team',
         userId: 'agent-100',
@@ -37,9 +37,9 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
       expect(shift.status).toBe('SCHEDULED');
     });
 
-    it('SPEC REQUIREMENT: should highlight scheduling conflict when agent has approved leave on shift date', () => {
+    it('SPEC REQUIREMENT: should highlight scheduling conflict when agent has approved leave on shift date', async () => {
       // 1. Request & approve leave
-      const leave = operations.requestLeave({
+      const leave = await operations.requestLeave({
         tenantId,
         userId: 'agent-100',
         userName: 'Max Mustermann',
@@ -47,10 +47,10 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
         endDate: '2026-11-18',
         leaveType: 'URLAUB',
       });
-      operations.updateLeaveStatus(tenantId, leave.id, 'APPROVED');
+      await operations.updateLeaveStatus(tenantId, leave.id, 'APPROVED');
 
       // 2. Schedule shift on date during approved leave
-      const conflictingShift = operations.createShift({
+      const conflictingShift = await operations.createShift({
         tenantId,
         teamName: 'Outbound Team',
         userId: 'agent-100',
@@ -66,57 +66,52 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
   });
 
   describe('HR-Zeit Clock In / Clock Out', () => {
-    it('should clock in, calculate working minutes subtracting breaks, and submit for manager approval', () => {
+    it('should clock in, calculate working minutes subtracting breaks, and submit for manager approval', async () => {
       const userId = 'agent-200';
-      const clockIn = operations.clockIn(tenantId, userId, 'Laura Schmidt');
+      const clockIn = await operations.clockIn(tenantId, userId, 'Laura Schmidt');
       expect(clockIn.status).toBe('ACTIVE');
 
-      const clockOut = operations.clockOut(tenantId, userId, 30); // 30 min break
+      const clockOut = await operations.clockOut(tenantId, userId, 30); // 30 min break
       expect(clockOut.status).toBe('PENDING');
       expect(clockOut.breakMinutes).toBe(30);
 
-      const approved = operations.approveTimeEntry(tenantId, clockOut.id, 'Manager Mustermann');
+      const approved = await operations.approveTimeEntry(tenantId, clockOut.id, 'Manager Mustermann');
       expect(approved.status).toBe('APPROVED');
       expect(approved.approvedBy).toBe('Manager Mustermann');
     });
   });
 
   describe('Finanzen: Kasa, Fällig & Nächster Monat', () => {
-    it('should return realized income, Offen (fällig), and Nächster Monat calculations matching dashboard specs', () => {
-      const kasa = finances.getKasaIncome(tenantId);
-      expect(kasa.totalRealizedIncomeEur).toBeGreaterThan(0);
-      expect(kasa.offenFälligEur).toBe(8450.0);
-      expect(kasa.naechsterMonatEur).toBe(14200.0);
-      expect(kasa.incomeEntries.length).toBeGreaterThanOrEqual(4);
+    it('returns zeros (no demo figures) when there is no data', async () => {
+      const kasa = await finances.getKasaIncome(tenantId);
+      expect(kasa.totalRealizedIncomeEur).toBe(0);
+      expect(kasa.offenFälligEur).toBe(0);
+      expect(kasa.naechsterMonatEur).toBe(0);
+      expect(kasa.incomeEntries).toEqual([]);
     });
 
-    it('should calculate minute costs and trigger low-balance warning if balance <= threshold', () => {
-      const balanceInfo = finances.getBalanceCosts(tenantId);
+    it('flags a low balance when balance <= threshold', async () => {
+      const balanceInfo = await finances.getBalanceCosts(tenantId);
       expect(balanceInfo.perMinuteCostEur).toBe(0.04);
       expect(balanceInfo.lowBalanceThresholdEur).toBe(10.0);
+      expect(balanceInfo.isLowBalance).toBe(true);
+    });
+
+    it('reports contain no invented agents', async () => {
+      expect(await reports.getUserStats(tenantId)).toEqual([]);
+      expect((await reports.getTalkTimeReport(tenantId)).agents).toEqual([]);
     });
   });
 
-  describe('SPEC REQUIREMENT: 1-Click Sub-Company Provisioning in < 10 Minutes', () => {
-    it('should provision a new tenant with admin user, wallet, and sample project in seconds', async () => {
-      const result = await tenants.provisionSubCompany(tenantId, {
-        name: 'Call-Center Antalya GmbH',
-        brandName: 'Antalya Dialers',
-        adminEmail: 'admin@antalya-dialers.de',
-        initialBalance: 750.0,
-        accentColor: '#10b981',
-      });
+  describe('Sub-company provisioning (real tenant, wallet and admin user)', () => {
+    it('requires a name, an admin and a password of at least 8 characters', async () => {
+      await expect(tenants.createSubCompany(tenantId, { name: '', adminUsername: 'x', password: '12345678' })).rejects.toThrow('Firmenname');
+      await expect(tenants.createSubCompany(tenantId, { name: 'Firma', adminUsername: '', password: '12345678' })).rejects.toThrow('Admin');
+      await expect(tenants.createSubCompany(tenantId, { name: 'Firma', adminUsername: 'admin', password: 'kurz' })).rejects.toThrow('Passwort');
+    });
 
-      expect(result.tenant.id).toBeDefined();
-      expect(result.tenant.parent_tenant_id).toBe(tenantId);
-      expect(result.tenant.name).toBe('Call-Center Antalya GmbH');
-      expect(result.tenant.branding.brand_name).toBe('Antalya Dialers');
-      expect(result.adminUser.email).toBe('admin@antalya-dialers.de');
-      expect(result.wallet.balance).toBe(750.0);
-      expect(result.sampleProject.name).toContain('Photovoltaik');
-
-      // Must complete in seconds (well under 10 minutes requirement)
-      expect(result.provisionDurationMs).toBeLessThan(1000);
+    it('lists no invented sub-companies', async () => {
+      expect(await tenants.getSubCompanies(tenantId)).toEqual([]);
     });
   });
 });

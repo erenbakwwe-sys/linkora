@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
+import { useAuth } from '@/context/AuthContext';
 import {
   Clock,
   Play,
@@ -25,6 +26,7 @@ interface TimeEntry {
 }
 
 export default function HrTimePage() {
+  const { user } = useAuth();
   const [entries, setEntries] = useState<TimeEntry[]>([]);
   const [isClockedIn, setIsClockedIn] = useState(false);
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
@@ -35,7 +37,7 @@ export default function HrTimePage() {
       .then((data) => {
         if (Array.isArray(data)) {
           setEntries(data);
-          const active = data.find((d) => d.status === 'ACTIVE' && d.userName === 'Umut');
+          const active = data.find((d) => d.status === 'ACTIVE' && d.userId === user?.id);
           setIsClockedIn(!!active);
           setActiveEntry(active || null);
         }
@@ -45,14 +47,15 @@ export default function HrTimePage() {
 
   useEffect(() => {
     fetchEntries();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const handleClockIn = async () => {
     try {
       await fetch('/api/operations/hr-time/clock-in', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: '99999999-0000-0000-0000-000000000005', userName: 'Umut' }),
+        body: JSON.stringify({}),
       });
       fetchEntries();
     } catch (err: any) {
@@ -65,7 +68,7 @@ export default function HrTimePage() {
       await fetch('/api/operations/hr-time/clock-out', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: '99999999-0000-0000-0000-000000000005', breakMinutes: 30 }),
+        body: JSON.stringify({ breakMinutes: 30 }),
       });
       fetchEntries();
     } catch (err: any) {

@@ -19,4 +19,9 @@ export class DashboardController {
   getLeaderboard(@Req() req: any) {
     return this.dashboardService.getLeaderboard(req.user.tenantId, req.user.sub);
   }
+
+  @Get('wallboard')
+  getWallboard(@Req() req: any) {
+    return this.dashboardService.getWallboard(req.user.tenantId);
+  }
 }

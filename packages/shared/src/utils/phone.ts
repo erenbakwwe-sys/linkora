@@ -32,7 +32,22 @@ export function normalizePhoneNumber(
   }
 
   // Clean obvious whitespace / formatting characters
-  const trimmed = rawPhone.trim();
+  let trimmed = rawPhone.trim();
+
+  // Numbers written with the country code but without "+" or "00" (e.g. "491776050609") would
+  // otherwise be read as national numbers and get the country code twice (+4949…).
+  // National numbers in DE are written with a leading 0, so a leading country code is unambiguous.
+  const digitsOnly = trimmed.replace(/[\s\-\/().]/g, '');
+  const countryCallingCode = String(phoneUtil.getCountryCodeForRegion(defaultCountry.toUpperCase()) || '');
+  if (
+    countryCallingCode &&
+    /^\d+$/.test(digitsOnly) &&
+    !digitsOnly.startsWith('0') &&
+    digitsOnly.startsWith(countryCallingCode) &&
+    digitsOnly.length >= countryCallingCode.length + 7
+  ) {
+    trimmed = '+' + digitsOnly;
+  }
 
   try {
     const parsedNumber = phoneUtil.parseAndKeepRawInput(trimmed, defaultCountry.toUpperCase());

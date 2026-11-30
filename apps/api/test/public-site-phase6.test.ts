@@ -22,7 +22,7 @@ describe('Phase 6: Public Website, Anti-Spam Honeypot, Consent & Golden Path', (
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = new DatabaseService();
     auditService = new AuditService(db);
     leadsService = new LeadsService(db, auditService);
@@ -33,6 +33,7 @@ describe('Phase 6: Public Website, Anti-Spam Honeypot, Consent & Golden Path', (
     walletLedger = new WalletLedgerService(db);
     connectors = new ConnectorsService();
     marketplaceService = new MarketplaceService(db, pricingEngine, walletLedger, connectors, {} as any);
+    await marketplaceService.createBuyer('11111111-1111-1111-1111-111111111111', { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'mock://solar' });
   });
 
   describe('Anti-Spam Honeypot & Consent Validation (SPEC Section 7)', () => {

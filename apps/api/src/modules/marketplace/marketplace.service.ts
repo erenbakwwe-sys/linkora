@@ -1,11 +1,11 @@
 import { Injectable, Logger, BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
-import { getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
+import { DEFAULT_TENANT_ID, getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
 import {
   Buyer,
   BuyerCriteria,
@@ -15,6 +15,8 @@ import {
   ReturnRequest,
   CreditNoteRecord,
 } from './types.js';
+
+export const AROUNDHOME_BUYER_ID = 'buyer-aroundhome';
 
 @Injectable()
 export class MarketplaceService {
@@ -37,189 +39,100 @@ export class MarketplaceService {
     this.seedDefaultGermanBuyers();
   }
 
+  /** The only built-in buyer is the real Aroundhome connection (via the VIP Call API). */
   private seedDefaultGermanBuyers() {
-    // 4 German employer/partner companies per SPEC.md Section 1
-    const seededBuyers: Array<{ buyer: Buyer; criteria: BuyerCriteria[] }> = [
+    const aroundhome: Buyer = {
+      id: AROUNDHOME_BUYER_ID,
+      tenantId: DEFAULT_TENANT_ID,
+      name: 'Aroundhome GmbH (via VIP Call Live-API)',
+      companyIdentifier: 'DE-AROUNDHOME',
+      pingEndpoint: '',
+      postEndpoint: process.env.VIPCALL_API_URL || 'https://vipcalldailer.com/api/v1/leads',
+      signingSecret: process.env.VIPCALL_API_KEY || '',
+      pingEnabled: false,
+      dailyCap: 1000,
+      monthlyCap: 20000,
+      deliveredToday: 0,
+      deliveredThisMonth: 0,
+      returnWindowDays: 14,
+      maxReturnRatePercent: 10.0,
+      totalDelivered: 0,
+      totalReturned: 0,
+      isActive: true,
+    };
+    this.inMemoryBuyers.set(aroundhome.id, aroundhome);
+    this.inMemoryCriteria.set(aroundhome.id, [
       {
-        buyer: {
-          id: 'buyer-0001-solar-direkt',
-          tenantId: '11111111-1111-1111-1111-111111111111',
-          name: 'Solar Direkt Deutschland GmbH',
-          companyIdentifier: 'DE-SOLAR-001',
-          pingEndpoint: 'https://api.solar-direkt-partner.de/v1/ping',
-          postEndpoint: 'https://api.solar-direkt-partner.de/v1/post',
-          signingSecret: 'sec_solar_direkt_hmac_secret_2026',
-          pingEnabled: true,
-          dailyCap: 50,
-          monthlyCap: 1200,
-          deliveredToday: 14,
-          deliveredThisMonth: 342,
-          returnWindowDays: 7,
-          maxReturnRatePercent: 15.0,
-          totalDelivered: 342,
-          totalReturned: 18,
-          isActive: true,
-        },
-        criteria: [
-          {
-            id: 'crit-001',
-            buyerId: 'buyer-0001-solar-direkt',
-            projectId: 'cccccccc-0000-0000-0000-000000000001',
-            projectName: 'Photovoltaik',
-            regions: ['80', '81', '82', '83', '84', '85', '70', '71', '*'], // Bayern & BW + wildcard
-            minScore: 60.0,
-            maxScore: 100.0,
-            exclusivityRequired: 'EXCLUSIVE',
-            priorityWeight: 95,
-            isActive: true,
-          },
-        ],
+        id: 'crit-aroundhome',
+        buyerId: aroundhome.id,
+        projectId: '*',
+        projectName: 'Alle Projekte',
+        regions: ['*'],
+        minScore: 0,
+        maxScore: 100,
+        exclusivityRequired: 'EXCLUSIVE',
+        priorityWeight: 100,
+        isActive: true,
       },
-      {
-        buyer: {
-          id: 'buyer-0002-therma-clean',
-          tenantId: '11111111-1111-1111-1111-111111111111',
-          name: 'ThermaClean Wärmepumpen AG',
-          companyIdentifier: 'DE-THERMA-002',
-          pingEndpoint: 'https://api.therma-clean.de/v1/ping',
-          postEndpoint: 'https://api.therma-clean.de/v1/leads',
-          signingSecret: 'sec_therma_clean_hmac_secret_2026',
-          pingEnabled: true,
-          dailyCap: 35,
-          monthlyCap: 800,
-          deliveredToday: 9,
-          deliveredThisMonth: 215,
-          returnWindowDays: 7,
-          maxReturnRatePercent: 15.0,
-          totalDelivered: 215,
-          totalReturned: 12,
-          isActive: true,
-        },
-        criteria: [
-          {
-            id: 'crit-002',
-            buyerId: 'buyer-0002-therma-clean',
-            projectId: 'cccccccc-0000-0000-0000-000000000002',
-            projectName: 'Wärmepumpe',
-            regions: ['40', '41', '50', '51', '60', '61', '*'], // NRW & Hessen
-            minScore: 50.0,
-            maxScore: 100.0,
-            exclusivityRequired: 'EXCLUSIVE',
-            priorityWeight: 90,
-            isActive: true,
-          },
-        ],
-      },
-      {
-        buyer: {
-          id: 'buyer-0003-nord-sanierung',
-          tenantId: '11111111-1111-1111-1111-111111111111',
-          name: 'EnergieSanierung Nord GmbH',
-          companyIdentifier: 'DE-NORD-003',
-          pingEndpoint: 'https://api.energie-nord.de/ping',
-          postEndpoint: 'https://api.energie-nord.de/post',
-          signingSecret: 'sec_nord_sanierung_hmac_2026',
-          pingEnabled: false, // Direct post fallback
-          dailyCap: 25,
-          monthlyCap: 600,
-          deliveredToday: 6,
-          deliveredThisMonth: 140,
-          returnWindowDays: 7,
-          maxReturnRatePercent: 15.0,
-          totalDelivered: 140,
-          totalReturned: 8,
-          isActive: true,
-        },
-        criteria: [
-          {
-            id: 'crit-003',
-            buyerId: 'buyer-0003-nord-sanierung',
-            projectId: 'cccccccc-0000-0000-0000-000000000005',
-            projectName: 'Fenster & Sanierung',
-            regions: ['20', '21', '22', '30', '31', '*'], // Hamburg & Niedersachsen
-            minScore: 40.0,
-            maxScore: 100.0,
-            exclusivityRequired: 'SEMI_EXCLUSIVE',
-            priorityWeight: 80,
-            isActive: true,
-          },
-        ],
-      },
-      {
-        buyer: {
-          id: 'buyer-0004-vitalis-care',
-          tenantId: '11111111-1111-1111-1111-111111111111',
-          name: 'Vitalis Pflege & Mobilität KG',
-          companyIdentifier: 'DE-VITALIS-004',
-          pingEndpoint: 'https://api.vitalis-care.de/leads/ping',
-          postEndpoint: 'https://api.vitalis-care.de/leads/deliver',
-          signingSecret: 'sec_vitalis_care_hmac_2026',
-          pingEnabled: true,
-          dailyCap: 40,
-          monthlyCap: 900,
-          deliveredToday: 12,
-          deliveredThisMonth: 280,
-          returnWindowDays: 14,
-          maxReturnRatePercent: 12.0,
-          totalDelivered: 280,
-          totalReturned: 15,
-          isActive: true,
-        },
-        criteria: [
-          {
-            id: 'crit-004',
-            buyerId: 'buyer-0004-vitalis-care',
-            projectId: 'cccccccc-0000-0000-0000-000000000003',
-            projectName: 'Treppenlift',
-            regions: ['*'], // Bundesweit
-            minScore: 40.0,
-            maxScore: 100.0,
-            exclusivityRequired: 'EXCLUSIVE',
-            priorityWeight: 85,
-            isActive: true,
-          },
-        ],
-      },
-      {
-        buyer: {
-          id: 'buyer-0005-aroundhome',
-          tenantId: '11111111-1111-1111-1111-111111111111',
-          name: 'Aroundhome GmbH (via VIP Call Live-API)',
-          companyIdentifier: 'DE-AROUNDHOME-005',
-          pingEndpoint: 'https://vipcalldailer.com/api/v1/ping',
-          postEndpoint: 'https://vipcalldailer.com/api/v1/leads',
-          signingSecret: process.env.VIPCALL_API_KEY || '',
-          pingEnabled: true,
-          dailyCap: 100,
-          monthlyCap: 2500,
-          deliveredToday: 28,
-          deliveredThisMonth: 614,
-          returnWindowDays: 14,
-          maxReturnRatePercent: 10.0,
-          totalDelivered: 614,
-          totalReturned: 22,
-          isActive: true,
-        },
-        criteria: [
-          {
-            id: 'crit-005',
-            buyerId: 'buyer-0005-aroundhome',
-            projectId: 'cccccccc-0000-0000-0000-000000000001',
-            projectName: 'Photovoltaik & Sanierung',
-            regions: ['*'], // Bundesweit Deutschland
-            minScore: 50.0,
-            maxScore: 100.0,
-            exclusivityRequired: 'EXCLUSIVE',
-            priorityWeight: 100,
-            isActive: true,
-          },
-        ],
-      },
-    ];
+    ]);
+  }
 
-    for (const item of seededBuyers) {
-      this.inMemoryBuyers.set(item.buyer.id, item.buyer);
-      this.inMemoryCriteria.set(item.buyer.id, item.criteria);
+  private mapDbBuyer(r: any): Buyer {
+    return {
+      id: r.id,
+      tenantId: r.tenant_id,
+      name: r.name,
+      companyIdentifier: r.company_identifier || '',
+      pingEndpoint: r.ping_endpoint || '',
+      postEndpoint: r.post_endpoint || '',
+      signingSecret: r.signing_secret || '',
+      pingEnabled: r.ping_enabled,
+      dailyCap: r.daily_cap,
+      monthlyCap: r.monthly_cap,
+      deliveredToday: 0,
+      deliveredThisMonth: 0,
+      returnWindowDays: r.return_window_days,
+      maxReturnRatePercent: Number(r.max_return_rate_percent),
+      totalDelivered: 0,
+      totalReturned: 0,
+      isActive: r.is_active,
+    };
+  }
+
+  /** Loads the tenant's buyers from the database and refreshes delivery counters. */
+  public async refreshBuyers(tenantId: string): Promise<void> {
+    if (!isDatabaseConfigured()) return;
+    const res = await this.db.query(`SELECT * FROM buyers WHERE tenant_id = $1`, [tenantId]);
+    for (const row of res.rows) {
+      const existing = this.inMemoryBuyers.get(row.id);
+      this.inMemoryBuyers.set(row.id, { ...this.mapDbBuyer(row), ...(existing ? {
+        deliveredToday: existing.deliveredToday,
+        deliveredThisMonth: existing.deliveredThisMonth,
+        totalDelivered: existing.totalDelivered,
+        totalReturned: existing.totalReturned,
+      } : {}) });
+      if (!this.inMemoryCriteria.has(row.id)) {
+        this.inMemoryCriteria.set(row.id, [
+          { id: `crit-${row.id}`, buyerId: row.id, projectId: '*', projectName: 'Alle Projekte', regions: ['*'], minScore: 0, maxScore: 100, exclusivityRequired: 'EXCLUSIVE', priorityWeight: 100, isActive: true },
+        ]);
+      }
+    }
+    // Real delivery counters for Aroundhome (leads forwarded via VIP Call)
+    if (tenantId === DEFAULT_TENANT_ID) {
+      const c = await this.db.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE (extra_data->'aroundhomeDelivery'->>'sentAt')::timestamptz >= date_trunc('day', NOW()))::int AS today,
+           COUNT(*) FILTER (WHERE (extra_data->'aroundhomeDelivery'->>'sentAt')::timestamptz >= date_trunc('month', NOW()))::int AS month,
+           COUNT(*)::int AS total
+         FROM leads WHERE tenant_id = $1 AND extra_data->'aroundhomeDelivery'->>'ok' = 'true'`,
+        [tenantId],
+      );
+      const ah = this.inMemoryBuyers.get(AROUNDHOME_BUYER_ID);
+      if (ah) {
+        ah.deliveredToday = c.rows[0]?.today || 0;
+        ah.deliveredThisMonth = c.rows[0]?.month || 0;
+        ah.totalDelivered = c.rows[0]?.total || 0;
+      }
     }
   }
 
@@ -235,7 +148,7 @@ export class MarketplaceService {
     return buyer;
   }
 
-  public createBuyer(
+  public async createBuyer(
     tenantId: string,
     dto: {
       name: string;
@@ -247,14 +160,15 @@ export class MarketplaceService {
       monthlyCap?: number;
       projects?: string[];
     }
-  ): Buyer {
-    const id = `buyer-${Date.now()}`;
+  ): Promise<Buyer> {
+    if (!dto?.name || !String(dto.name).trim()) throw new BadRequestException('Name des Abnehmers ist erforderlich.');
+    const id = randomUUID();
     const buyer: Buyer = {
       id,
       tenantId,
       name: dto.name.trim(),
       companyIdentifier: dto.companyIdentifier?.trim() || dto.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-      postEndpoint: dto.postEndpoint?.trim() || 'https://api.aroundhome.de/v1/leads',
+      postEndpoint: dto.postEndpoint?.trim() || '',
       pingEndpoint: dto.pingEndpoint?.trim() || '',
       signingSecret: dto.signingSecret?.trim() || `sec_${randomUUID().replace(/-/g, '')}`,
       pingEnabled: Boolean(dto.pingEndpoint),
@@ -285,14 +199,23 @@ export class MarketplaceService {
     }));
     this.inMemoryCriteria.set(id, criteria);
 
+    if (isDatabaseConfigured()) {
+      await this.db.query(
+        `INSERT INTO buyers (id, tenant_id, name, company_identifier, ping_endpoint, post_endpoint, signing_secret,
+                             ping_enabled, daily_cap, monthly_cap, return_window_days, max_return_rate_percent)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [id, tenantId, buyer.name, buyer.companyIdentifier, buyer.pingEndpoint || null, buyer.postEndpoint || null,
+         buyer.signingSecret, buyer.pingEnabled, buyer.dailyCap, buyer.monthlyCap, buyer.returnWindowDays, buyer.maxReturnRatePercent],
+      );
+    }
     return buyer;
   }
 
-  public updateBuyer(
+  public async updateBuyer(
     tenantId: string,
     id: string,
     dto: Partial<Buyer>
-  ): Buyer {
+  ): Promise<Buyer> {
     const buyer = this.getBuyer(tenantId, id);
     if (dto.name !== undefined) buyer.name = dto.name;
     if (dto.postEndpoint !== undefined) buyer.postEndpoint = dto.postEndpoint;
@@ -305,6 +228,15 @@ export class MarketplaceService {
     if (dto.monthlyCap !== undefined) buyer.monthlyCap = dto.monthlyCap;
     if (dto.isActive !== undefined) buyer.isActive = dto.isActive;
 
+    if (isDatabaseConfigured() && id !== AROUNDHOME_BUYER_ID) {
+      await this.db.query(
+        `UPDATE buyers SET name = $3, post_endpoint = $4, ping_endpoint = $5, ping_enabled = $6, daily_cap = $7,
+                monthly_cap = $8, is_active = $9, signing_secret = $10, updated_at = NOW()
+         WHERE id = $1 AND tenant_id = $2`,
+        [id, tenantId, buyer.name, buyer.postEndpoint || null, buyer.pingEndpoint || null, buyer.pingEnabled,
+         buyer.dailyCap, buyer.monthlyCap, buyer.isActive, buyer.signingSecret],
+      );
+    }
     return buyer;
   }
 
@@ -1305,33 +1237,33 @@ export class MarketplaceService {
     return this.inMemoryCreditNotes.filter((c) => c.tenantId === tenantId);
   }
 
-  public getQualityPool(tenantId: string) {
-    // High quality leads (Band A & B) that can be resold semi-exclusively
-    return [
-      {
-        leadId: '77777777-0000-0000-0000-000000000001',
-        customerName: 'Maximilian Weber',
-        city: 'München (80331)',
-        product: 'Photovoltaik',
-        scoreBand: 'A',
-        score0100: 92,
-        initialSalePrice: 75.0,
-        resalePriceRecommended: 56.25, // 25% resale discount
-        salesCount: this.inMemorySales.filter((s) => s.leadId === '77777777-0000-0000-0000-000000000001').length,
+  /** High-quality leads (score band A/B) that may be resold – from real lead scores. */
+  public async getQualityPool(tenantId: string) {
+    if (!isDatabaseConfigured()) return [];
+    const res = await this.db.query(
+      `SELECT DISTINCT ON (l.id) l.id, l.first_name, l.last_name, l.city, l.postal_code, p.name AS product,
+              s.score_band, s.score_0_100
+       FROM leads l
+       JOIN lead_scores s ON s.lead_id = l.id
+       LEFT JOIN projects p ON p.id = l.project_id
+       WHERE l.tenant_id = $1 AND s.score_band IN ('A', 'B') AND l.consent_verified = true AND l.dnc_flag = false
+       ORDER BY l.id, s.created_at DESC
+       LIMIT 200`,
+      [tenantId],
+    );
+    return res.rows.map((r: any) => {
+      return {
+        leadId: r.id,
+        customerName: `${r.first_name} ${r.last_name}`,
+        city: `${r.city || ''} (${r.postal_code || ''})`,
+        product: r.product,
+        scoreBand: r.score_band,
+        score0100: Number(r.score_0_100),
+        initialSalePrice: null,
+        resalePriceRecommended: null,
+        salesCount: this.inMemorySales.filter((s) => s.leadId === r.id).length,
         eligibleForResale: true,
-      },
-      {
-        leadId: '77777777-0000-0000-0000-000000000002',
-        customerName: 'Anna Schneider',
-        city: 'Köln (50667)',
-        product: 'Wärmepumpe',
-        scoreBand: 'B',
-        score0100: 74,
-        initialSalePrice: 68.75,
-        resalePriceRecommended: 51.5,
-        salesCount: this.inMemorySales.filter((s) => s.leadId === '77777777-0000-0000-0000-000000000002').length,
-        eligibleForResale: true,
-      },
-    ];
+      };
+    });
   }
 }

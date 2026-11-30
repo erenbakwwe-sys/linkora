@@ -5,7 +5,8 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "jest --config ../../jest.config.js --rootDir ."
   },
   "dependencies": {
     "google-libphonenumber": "^3.2.48",

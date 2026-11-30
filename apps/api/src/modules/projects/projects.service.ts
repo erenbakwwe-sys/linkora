@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { SEEDED_PRODUCTS, ProductDefinition } from '@linkora/shared';
 
 export interface ProjectTypeItem {
@@ -26,143 +26,127 @@ export interface ProjectManagementData {
 
 @Injectable()
 export class ProjectsService {
-  private activeCompany = 'Calendra';
-
-  private activeProjectTypes: ProjectTypeItem[] = [
-    { id: 'p-1', name: 'ARH Photovoltaik', isGlobal: true },
-    { id: 'p-2', name: 'DA Photovoltaik', isGlobal: true },
-    { id: 'p-3', name: 'NV Photovoltaik', isGlobal: true },
-    { id: 'p-4', name: 'LS Photovoltaik', isGlobal: true },
-    { id: 'p-5', name: 'ARH Treppenlift', isGlobal: true },
-    { id: 'p-6', name: 'DA Treppenlift', isGlobal: true },
-    { id: 'p-7', name: 'NV Treppenlift', isGlobal: true },
-    { id: 'p-8', name: 'LS Treppenlift', isGlobal: true },
-    { id: 'p-9', name: 'ARH Wärmepumpe', isGlobal: true },
-    { id: 'p-10', name: 'DA Wärmepumpe', isGlobal: true },
-    { id: 'p-11', name: 'NV Wärmepumpe', isGlobal: true },
-    { id: 'p-12', name: 'LS Wärmepumpe', isGlobal: true },
-  ];
-
+  /** Catalogue of project types that can be activated (not data – just the offer list). */
   private availableGlobalTypes: string[] = [
+    'Photovoltaik',
+    'Wärmepumpe',
+    'Treppenlift',
     'Badsanierung',
-    'ARH Badsanierung',
     'Elektromobil / Elektrorollstuhl',
-    'ARH Elektromobil / Elektrorollstuhl',
+    'Hausnotruf',
     'Lift',
     'Pflegebox',
-    'PV',
-    'PV-FB',
-    'PV-G',
-    'WF Photovoltaik',
     'PV-WP Termin',
-    'Treppenlift',
-    'WF Treppenlift',
-    'WP',
-    'WF Wärmepumpe',
   ];
 
-  private teamDistribution: Record<string, string[]> = {
-    'MD-Team': ['p-1', 'p-2', 'p-5'],
-    'Testcalendra': ['p-5', 'p-6', 'p-9'],
-    'Izmir Core': ['p-1', 'p-2', 'p-3', 'p-4', 'p-5'],
-    'Solar Direkt': ['p-1', 'p-2', 'p-3', 'p-4'],
-  };
-
-  private leadStats = {
-    totalLeads: 469,
-    companyName: 'Calendra',
-    items: [
-      { name: 'PV-DAA', count: 1, percentage: 0.2 },
-      { name: 'Treppenlift-Aroundhome', count: 396, percentage: 84.4 },
-      { name: 'Treppenlift-Leadnavigator', count: 0, percentage: 0 },
-      { name: 'Treppenlift-Leadnodes', count: 3, percentage: 0.6 },
-      { name: 'WP-Aroundhome', count: 1, percentage: 0.2 },
-    ],
-  };
+  /** Team -> project ids (assignment made in the UI; teams come from the user accounts). */
+  private teamDistribution: Record<string, Record<string, string[]>> = {};
 
   constructor(private db: DatabaseService) {}
 
-  getProjectManagementData(companyName?: string): ProjectManagementData {
+  private slugify(name: string) {
+    return (
+      name
+        .toLowerCase()
+        .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 90) || 'projekt'
+    );
+  }
+
+  /** Projects, teams and lead statistics of the tenant – all from the database. */
+  async getProjectManagementData(tenantId: string): Promise<ProjectManagementData> {
+    if (!isDatabaseConfigured()) {
+      return { activeCompany: '', activeProjectTypes: [], availableGlobalTypes: this.availableGlobalTypes, teamDistribution: {}, leadStats: { totalLeads: 0, companyName: '', items: [] } };
+    }
+    const [tenant, projects, teams, stats] = await Promise.all([
+      this.db.query(`SELECT name FROM tenants WHERE id = $1`, [tenantId]),
+      this.db.query(`SELECT id, name FROM projects WHERE tenant_id = $1 AND is_active = true ORDER BY name`, [tenantId]),
+      this.db.query(
+        `SELECT DISTINCT team FROM users WHERE tenant_id = $1 AND team IS NOT NULL AND team <> '' AND team <> '—' ORDER BY team`,
+        [tenantId],
+      ),
+      this.db.query(
+        `SELECT p.name, COUNT(l.id)::int AS count
+         FROM leads l JOIN projects p ON p.id = l.project_id
+         WHERE l.tenant_id = $1 GROUP BY p.name ORDER BY count DESC`,
+        [tenantId],
+      ),
+    ]);
+    const total = stats.rows.reduce((a: number, r: any) => a + r.count, 0);
+    const assignments = this.teamDistribution[tenantId] || {};
+    const teamDistribution: Record<string, string[]> = {};
+    for (const r of teams.rows) teamDistribution[r.team] = assignments[r.team] || [];
+    const activeNames = new Set(projects.rows.map((r: any) => r.name.toLowerCase()));
     return {
-      activeCompany: companyName || this.activeCompany,
-      activeProjectTypes: this.activeProjectTypes,
-      availableGlobalTypes: this.availableGlobalTypes,
-      teamDistribution: this.teamDistribution,
-      leadStats: this.leadStats,
+      activeCompany: tenant.rows[0]?.name || '',
+      activeProjectTypes: projects.rows.map((r: any) => ({ id: r.id, name: r.name, isGlobal: this.availableGlobalTypes.includes(r.name) })),
+      availableGlobalTypes: this.availableGlobalTypes.filter((n) => !activeNames.has(n.toLowerCase())),
+      teamDistribution,
+      leadStats: {
+        totalLeads: total,
+        companyName: tenant.rows[0]?.name || '',
+        items: stats.rows.map((r: any) => ({
+          name: r.name,
+          count: r.count,
+          percentage: total ? Number(((r.count / total) * 100).toFixed(1)) : 0,
+        })),
+      },
     };
   }
 
-  addCustomProjectType(name: string): ProjectTypeItem {
-    const trimmed = name.trim();
-    const newItem: ProjectTypeItem = {
-      id: 'custom-' + Date.now(),
-      name: trimmed,
-      isGlobal: false,
-    };
-    this.activeProjectTypes.push(newItem);
-    return newItem;
+  private async createProject(tenantId: string, name: string, isGlobal: boolean): Promise<ProjectTypeItem> {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) throw new BadRequestException('Projektname ist erforderlich.');
+    if (!isDatabaseConfigured()) throw new BadRequestException('Keine Datenbank konfiguriert.');
+    let slug = this.slugify(trimmed);
+    const existing = await this.db.query(`SELECT id, is_active FROM projects WHERE tenant_id = $1 AND slug = $2`, [tenantId, slug]);
+    if (existing.rows[0]) {
+      await this.db.query(`UPDATE projects SET is_active = true, name = $3 WHERE id = $1 AND tenant_id = $2`, [existing.rows[0].id, tenantId, trimmed]);
+      return { id: existing.rows[0].id, name: trimmed, isGlobal };
+    }
+    const res = await this.db.query(
+      `INSERT INTO projects (tenant_id, name, slug, description, icon) VALUES ($1, $2, $3, $4, 'Folder') RETURNING id`,
+      [tenantId, trimmed, slug, null],
+    );
+    return { id: res.rows[0].id, name: trimmed, isGlobal };
   }
 
-  activateGlobalProjectTypes(names: string[]): ProjectTypeItem[] {
+  addCustomProjectType(tenantId: string, name: string): Promise<ProjectTypeItem> {
+    return this.createProject(tenantId, name, false);
+  }
+
+  async activateGlobalProjectTypes(tenantId: string, names: string[]): Promise<ProjectTypeItem[]> {
     const added: ProjectTypeItem[] = [];
-    for (const n of names) {
-      const exists = this.activeProjectTypes.some(
-        (p) => p.name.toLowerCase() === n.toLowerCase()
-      );
-      if (!exists) {
-        const item: ProjectTypeItem = {
-          id: 'global-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-          name: n,
-          isGlobal: true,
-        };
-        this.activeProjectTypes.push(item);
-        added.push(item);
-      }
+    for (const n of Array.isArray(names) ? names : []) {
+      if (this.availableGlobalTypes.includes(n)) added.push(await this.createProject(tenantId, n, true));
     }
     return added;
   }
 
-  removeProjectType(id: string): boolean {
-    const idx = this.activeProjectTypes.findIndex((p) => p.id === id);
-    if (idx !== -1) {
-      this.activeProjectTypes.splice(idx, 1);
-      // Clean up team assignments
-      for (const team in this.teamDistribution) {
-        this.teamDistribution[team] = this.teamDistribution[team].filter((tid) => tid !== id);
-      }
-      return true;
-    }
-    return false;
+  /** Projects are deactivated (never deleted) so existing leads keep their project. */
+  async removeProjectType(tenantId: string, id: string): Promise<boolean> {
+    if (!isDatabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+    const res = await this.db.query(`UPDATE projects SET is_active = false WHERE id = $1 AND tenant_id = $2 RETURNING id`, [id, tenantId]);
+    const assignments = this.teamDistribution[tenantId] || {};
+    for (const team in assignments) assignments[team] = assignments[team].filter((x) => x !== id);
+    return res.rows.length > 0;
   }
 
-  assignTeamProjectTypes(teamName: string, projectIds: string[]) {
-    this.teamDistribution[teamName] = projectIds;
-    return this.teamDistribution[teamName];
+  assignTeamProjectTypes(tenantId: string, teamName: string, projectIds: string[]) {
+    this.teamDistribution[tenantId] = this.teamDistribution[tenantId] || {};
+    this.teamDistribution[tenantId][teamName] = Array.isArray(projectIds) ? projectIds : [];
+    return this.teamDistribution[tenantId][teamName];
   }
 
   async listProjects(tenantId: string) {
-    try {
-      const res = await this.db.query(
-        `SELECT id, name, slug, description, icon, is_active FROM projects WHERE tenant_id = $1 OR tenant_id = '11111111-1111-1111-1111-111111111111' ORDER BY name ASC`,
-        [tenantId]
-      );
-      if (res.rows.length > 0) {
-        return res.rows;
-      }
-    } catch {
-      // Fallback
-    }
-
-    return SEEDED_PRODUCTS.map((p, idx) => ({
-      id: `cccccccc-0000-0000-0000-${(idx + 1).toString().padStart(12, '0')}`,
-      name: p.name,
-      slug: p.slug,
-      description: p.description,
-      icon: p.icon,
-      category: p.category,
-      isActive: true,
-      questionCount: p.questions.length,
-    }));
+    if (!isDatabaseConfigured()) return [];
+    const res = await this.db.query(
+      `SELECT id, name, slug, description, icon, is_active FROM projects WHERE tenant_id = $1 AND is_active = true ORDER BY name ASC`,
+      [tenantId],
+    );
+    return res.rows;
   }
 
   async getProjectWithQuestionnaire(projectId: string, tenantId: string) {

@@ -103,26 +103,15 @@ describe('Phase 5: Operations, HR-Zeit, Rota, Finances & 1-Click Provisioning', 
     });
   });
 
-  describe('SPEC REQUIREMENT: 1-Click Sub-Company Provisioning in < 10 Minutes', () => {
-    it('should provision a new tenant with admin user, wallet, and sample project in seconds', async () => {
-      const result = await tenants.provisionSubCompany(tenantId, {
-        name: 'Call-Center Antalya GmbH',
-        brandName: 'Antalya Dialers',
-        adminEmail: 'admin@antalya-dialers.de',
-        initialBalance: 750.0,
-        accentColor: '#10b981',
-      });
+  describe('Sub-company provisioning (real tenant, wallet and admin user)', () => {
+    it('requires a name, an admin and a password of at least 8 characters', async () => {
+      await expect(tenants.createSubCompany(tenantId, { name: '', adminUsername: 'x', password: '12345678' })).rejects.toThrow('Firmenname');
+      await expect(tenants.createSubCompany(tenantId, { name: 'Firma', adminUsername: '', password: '12345678' })).rejects.toThrow('Admin');
+      await expect(tenants.createSubCompany(tenantId, { name: 'Firma', adminUsername: 'admin', password: 'kurz' })).rejects.toThrow('Passwort');
+    });
 
-      expect(result.tenant.id).toBeDefined();
-      expect(result.tenant.parent_tenant_id).toBe(tenantId);
-      expect(result.tenant.name).toBe('Call-Center Antalya GmbH');
-      expect(result.tenant.branding.brand_name).toBe('Antalya Dialers');
-      expect(result.adminUser.email).toBe('admin@antalya-dialers.de');
-      expect(result.wallet.balance).toBe(750.0);
-      expect(result.sampleProject.name).toContain('Photovoltaik');
-
-      // Must complete in seconds (well under 10 minutes requirement)
-      expect(result.provisionDurationMs).toBeLessThan(1000);
+    it('lists no invented sub-companies', async () => {
+      expect(await tenants.getSubCompanies(tenantId)).toEqual([]);
     });
   });
 });

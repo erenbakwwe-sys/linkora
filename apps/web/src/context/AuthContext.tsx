@@ -188,13 +188,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
     }
 
-    setAccessibleTenants([
-      { id: '11111111-1111-1111-1111-111111111111', name: 'Linkora', slug: 'linkora' },
-      { id: '22222222-2222-2222-2222-222222222222', name: 'Call-Center Izmir', slug: 'cc-izmir' },
-    ]);
 
     setIsLoading(false);
   }, []);
+
+  // Companies the user can switch to (own company + sub-companies) – from the server
+  useEffect(() => {
+    if (!token) {
+      setAccessibleTenants([]);
+      return;
+    }
+    fetch('/api/tenants/accessible')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) =>
+        setAccessibleTenants(Array.isArray(rows) ? rows.map((t: any) => ({ id: t.id, name: t.name, slug: t.slug })) : [])
+      )
+      .catch(() => setAccessibleTenants([]));
+  }, [token]);
 
   const persistSession = (data: { accessToken: string; refreshToken?: string; user: User; tenant: Tenant }) => {
     setToken(data.accessToken);

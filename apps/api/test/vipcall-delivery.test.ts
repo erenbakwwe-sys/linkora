@@ -1,4 +1,4 @@
-import { answerKey, buildVipCallPayload } from '../src/modules/marketplace/vipcall.payload.js';
+import { answerKey, buildVipCallPayload, vipCallGebaeudetyp } from '../src/modules/marketplace/vipcall.payload.js';
 import { VipCallDeliveryService } from '../src/modules/marketplace/vipcall-delivery.service.js';
 
 const leadRow = () => ({
@@ -38,8 +38,10 @@ describe('VIP Call payload (Aroundhome)', () => {
         wann_wird_der_lift_benoetigt: 'In 1-3 Monaten',
         sind_sie_eigentuemer_entscheider: 'Ja',
       },
-      consent: { contact: true, recording: false, source: 'Partner-API: Partner GmbH' },
+      consent: { contact: true, source: 'Partner-API: Partner GmbH' },
     });
+    // VIP Call rejects consent.recording=false (HTTP 422) – the flag is omitted without a recording
+    expect(payload!.consent).not.toHaveProperty('recording');
     expect(payload!.customer.note).toContain('Treppe mit Podest');
     expect(payload!.customer.note).toContain('Pflegegrad 2');
   });
@@ -58,6 +60,13 @@ describe('VIP Call payload (Aroundhome)', () => {
   it('rejects projects VIP Call does not accept (e.g. Hausnotruf)', () => {
     const lead: any = { ...leadRow(), project_slug: 'hausnotruf', project_id: 'cccccccc-0000-0000-0000-000000000006', project_name: 'Hausnotruf' };
     expect(buildVipCallPayload(lead).errors.product).toBeDefined();
+  });
+
+  it('maps the building type to the values VIP Call accepts', () => {
+    expect(vipCallGebaeudetyp('Mehrfamilienhaus')).toBe('Mehrfamilienhaus / Wohnanlage');
+    expect(vipCallGebaeudetyp('Einfamilienhaus')).toBe('Einfamilienhaus');
+    expect(vipCallGebaeudetyp('ZWEIFAMILIENHAUS')).toBe('Zweifamilienhaus');
+    expect(vipCallGebaeudetyp('Bungalow')).toBeNull();
   });
 
   it('creates VIP Call answer keys from question labels', () => {

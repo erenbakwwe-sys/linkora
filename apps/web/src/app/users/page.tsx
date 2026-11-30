@@ -73,7 +73,7 @@ export default function UsersPage() {
   // Team Modal State
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
-  const [teamsList, setTeamsList] = useState<string[]>(['MD-Team', 'Testcalendra', 'Izmir Core', 'Solar Direkt']);
+  const [teamsList, setTeamsList] = useState<string[]>([]);
 
   const fetchUsers = async () => {
     try {
@@ -91,6 +91,8 @@ export default function UsersPage() {
         const data = await usersRes.json();
         if (Array.isArray(data)) {
           setUsers(data);
+          const teams = data.map((u: any) => u.team).filter((t: any) => t && t !== '—');
+          setTeamsList((prev) => Array.from(new Set([...prev, ...teams])).sort());
         }
       }
 

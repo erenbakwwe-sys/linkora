@@ -131,6 +131,12 @@ export class CampaignsController {
     return this.campaignsService.setCampaignCount(count, tenantId);
   }
 
+  @Post()
+  @ApiOperation({ summary: 'Create a dialer campaign for a project' })
+  async createCampaign(@Body() body: any, @CurrentTenant() tenantId: string) {
+    return this.campaignsService.createCampaign(tenantId, body);
+  }
+
   @Get()
   @ApiOperation({ summary: 'List all campaigns with pacing calculation' })
   async listCampaigns(@CurrentTenant() tenantId?: string) {

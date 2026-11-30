@@ -125,4 +125,44 @@ export class DashboardService {
     }
     return { today, month, me };
   }
+
+  /** Live floor figures for the wallboard (today, Europe/Berlin), from the calls table. */
+  async getWallboard(tenantId: string) {
+    const day = `date_trunc('day', NOW() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin'`;
+    const totals = await this.db.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE c.start_time >= ${day})::int AS calls_today,
+         COUNT(*) FILTER (WHERE c.start_time >= ${day} - INTERVAL '1 day' AND c.start_time < ${day})::int AS calls_yesterday,
+         COUNT(*) FILTER (WHERE c.start_time >= ${day} AND w.counts_as_conversion)::int AS conversions_today,
+         COUNT(*) FILTER (WHERE c.start_time >= ${day} AND c.answer_time IS NOT NULL)::int AS answered_today,
+         COALESCE(SUM(c.duration_seconds) FILTER (WHERE c.start_time >= ${day}), 0)::int AS talk_today
+       FROM calls c LEFT JOIN wrapup_codes w ON w.id = c.wrapup_code_id
+       WHERE c.tenant_id = $1 AND c.start_time >= ${day} - INTERVAL '1 day'`,
+      [tenantId],
+    );
+    const board = await this.db.query(
+      `SELECT COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name)) AS name,
+              COUNT(*) FILTER (WHERE w.counts_as_conversion)::int AS conversions,
+              COUNT(*)::int AS calls,
+              COALESCE(SUM(c.duration_seconds), 0)::int AS talk_seconds
+       FROM calls c JOIN users u ON u.id = c.agent_id LEFT JOIN wrapup_codes w ON w.id = c.wrapup_code_id
+       WHERE c.tenant_id = $1 AND c.start_time >= ${day}
+       GROUP BY 1 ORDER BY conversions DESC, calls DESC LIMIT 10`,
+      [tenantId],
+    );
+    const t = totals.rows[0] || {};
+    const callsToday = t.calls_today || 0;
+    const answered = t.answered_today || 0;
+    return {
+      callsToday,
+      callsYesterday: t.calls_yesterday || 0,
+      conversionsToday: t.conversions_today || 0,
+      conversionRatePercent: answered ? Number(((t.conversions_today / answered) * 100).toFixed(1)) : 0,
+      talkSecondsToday: t.talk_today || 0,
+      avgTalkSeconds: answered ? Math.round((t.talk_today || 0) / answered) : 0,
+      reachRatePercent: callsToday ? Number(((answered / callsToday) * 100).toFixed(1)) : 0,
+      leaderboard: board.rows,
+    };
+  }
 }
+

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { calculatePacingLines, DialingMode, PacingResult } from '@linkora/telephony';
 import { AgentStateService } from './agent-state.service.js';
 
@@ -30,38 +30,7 @@ export class CampaignsService {
     private readonly agentStateService: AgentStateService,
   ) {}
 
-  async listCampaigns(tenantId: string): Promise<CampaignDto[]> {
-    const freeAgents = this.agentStateService.getFreeAgentCount(tenantId);
-    const list: CampaignDto[] = [];
-
-    for (const c of memoryCampaigns.values()) {
-      if (c.tenantId === tenantId) {
-        const pacing = calculatePacingLines({
-          dialingMode: c.dialingMode,
-          freeAgents,
-          totalAgents: 10,
-          historicalAnswerRate: 0.25,
-          pacingTempo: c.pacingTempo,
-          maxAbandonRatePercent: c.maxAbandonRate,
-        });
-
-        list.push({
-          ...c,
-          freeAgents,
-          pacing,
-        });
-      }
-    }
-
-    return list;
-  }
-
-  async getCampaign(tenantId: string, id: string): Promise<CampaignDto> {
-    const c = memoryCampaigns.get(id);
-    if (!c || c.tenantId !== tenantId) {
-      throw new NotFoundException(`Kampagne ${id} nicht gefunden`);
-    }
-
+  private withPacing(tenantId: string, c: any): CampaignDto {
     const freeAgents = this.agentStateService.getFreeAgentCount(tenantId);
     const pacing = calculatePacingLines({
       dialingMode: c.dialingMode,
@@ -71,35 +40,92 @@ export class CampaignsService {
       pacingTempo: c.pacingTempo,
       maxAbandonRatePercent: c.maxAbandonRate,
     });
+    return { ...c, freeAgents, pacing };
+  }
 
-    return {
-      ...c,
-      freeAgents,
-      pacing,
-    };
+  /** Dialer campaigns: from the database when configured, otherwise created in this process. */
+  private async loadRaw(tenantId: string, id?: string): Promise<any[]> {
+    if (!isDatabaseConfigured()) {
+      return [...memoryCampaigns.values()].filter((c) => c.tenantId === tenantId && (!id || c.id === id));
+    }
+    if (id && !/^[0-9a-f-]{36}$/i.test(id)) return [];
+    const res = await this.db.query(
+      `SELECT c.id, c.tenant_id, c.project_id, p.name AS project_name, c.name, c.dialing_mode, c.pacing_tempo,
+              c.max_abandon_rate, c.status,
+              (SELECT COUNT(*)::int FROM leads l WHERE l.project_id = c.project_id AND l.tenant_id = c.tenant_id) AS total_leads,
+              (SELECT COUNT(*)::int FROM leads l WHERE l.project_id = c.project_id AND l.tenant_id = c.tenant_id AND l.status <> 'NEW') AS contacted_leads
+       FROM campaigns c LEFT JOIN projects p ON p.id = c.project_id
+       WHERE c.tenant_id = $1 ${id ? 'AND c.id = $2' : ''}
+       ORDER BY c.created_at DESC`,
+      id ? [tenantId, id] : [tenantId],
+    );
+    return res.rows.map((r: any) => ({
+      id: r.id,
+      tenantId: r.tenant_id,
+      projectId: r.project_id,
+      projectName: r.project_name || '',
+      name: r.name,
+      dialingMode: r.dialing_mode,
+      pacingTempo: Number(r.pacing_tempo),
+      maxAbandonRate: Number(r.max_abandon_rate),
+      status: r.status,
+      totalLeads: r.total_leads,
+      contactedLeads: r.contacted_leads,
+    }));
+  }
+
+  async listCampaigns(tenantId: string): Promise<CampaignDto[]> {
+    return (await this.loadRaw(tenantId)).map((c) => this.withPacing(tenantId, c));
+  }
+
+  async getCampaign(tenantId: string, id: string): Promise<CampaignDto> {
+    const [c] = await this.loadRaw(tenantId, id);
+    if (!c) throw new NotFoundException(`Kampagne ${id} nicht gefunden`);
+    return this.withPacing(tenantId, c);
+  }
+
+  /** Create a dialer campaign for one of the tenant's projects. */
+  async createCampaign(
+    tenantId: string,
+    body: { name?: string; projectId?: string; dialingMode?: DialingMode; pacingTempo?: number },
+  ): Promise<CampaignDto> {
+    const name = String(body?.name || '').trim();
+    if (!name) throw new BadRequestException('Kampagnenname ist erforderlich.');
+    if (!body?.projectId) throw new BadRequestException('Projekt ist erforderlich.');
+    const tempo = Math.max(1, Math.min(10, Number(body.pacingTempo) || 5));
+    const mode = (body.dialingMode || 'PROGRESSIVE') as DialingMode;
+    if (!isDatabaseConfigured()) {
+      const id = randomUUID();
+      memoryCampaigns.set(id, {
+        id, tenantId, projectId: body.projectId, projectName: '', name, dialingMode: mode,
+        pacingTempo: tempo, maxAbandonRate: 3, status: 'STOPPED', totalLeads: 0, contactedLeads: 0,
+      });
+      return this.getCampaign(tenantId, id);
+    }
+    const res = await this.db.query(
+      `INSERT INTO campaigns (tenant_id, project_id, name, dialing_mode, pacing_tempo)
+       SELECT $1, p.id, $3, $4, $5 FROM projects p WHERE p.id = $2 AND p.tenant_id = $1
+       RETURNING id`,
+      [tenantId, body.projectId, name, mode, tempo],
+    );
+    if (!res.rows[0]) throw new BadRequestException('Projekt nicht gefunden.');
+    return this.getCampaign(tenantId, res.rows[0].id);
   }
 
   /**
    * Update live pacing Tempo slider (1-10) with instant effect.
    */
   async updateTempo(tenantId: string, id: string, tempo: number): Promise<CampaignDto> {
-    const c = memoryCampaigns.get(id);
-    if (!c || c.tenantId !== tenantId) {
-      throw new NotFoundException(`Kampagne ${id} nicht gefunden`);
-    }
-
+    await this.getCampaign(tenantId, id);
     const clampedTempo = Math.max(1, Math.min(10, tempo));
-    c.pacingTempo = clampedTempo;
-
-    try {
+    if (!isDatabaseConfigured()) {
+      memoryCampaigns.get(id).pacingTempo = clampedTempo;
+    } else {
       await this.db.query(
         `UPDATE campaigns SET pacing_tempo = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3`,
-        [clampedTempo, id, tenantId]
+        [clampedTempo, id, tenantId],
       );
-    } catch {
-      // Memory fallback
     }
-
     return this.getCampaign(tenantId, id);
   }
 
@@ -107,21 +133,16 @@ export class CampaignsService {
    * Toggle campaign status: ACTIVE, PAUSED, STOPPED.
    */
   async updateStatus(tenantId: string, id: string, status: 'ACTIVE' | 'PAUSED' | 'STOPPED'): Promise<CampaignDto> {
-    const c = memoryCampaigns.get(id);
-    if (!c || c.tenantId !== tenantId) {
-      throw new NotFoundException(`Kampagne ${id} nicht gefunden`);
-    }
-
-    c.status = status;
-    try {
+    if (!['ACTIVE', 'PAUSED', 'STOPPED'].includes(status)) throw new BadRequestException('Ungültiger Status.');
+    await this.getCampaign(tenantId, id);
+    if (!isDatabaseConfigured()) {
+      memoryCampaigns.get(id).status = status;
+    } else {
       await this.db.query(
         `UPDATE campaigns SET status = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3`,
-        [status, id, tenantId]
+        [status, id, tenantId],
       );
-    } catch {
-      // Memory fallback
     }
-
     return this.getCampaign(tenantId, id);
   }
 

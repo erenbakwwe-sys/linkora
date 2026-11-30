@@ -125,53 +125,6 @@ export default function BuyersPage() {
     }
   };
 
-  const handleTestDeliver = async (buyer: Buyer) => {
-    try {
-      setActionLoading(`deliver-${buyer.id}`);
-      const res = await fetch('/api/marketplace/deliver', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          leadId: `lead-${Date.now()}`,
-          buyerId: buyer.id,
-          customPayload: {
-            firstName: 'Johann',
-            lastName: 'Schmidt',
-            phone: '+491701234567',
-            email: 'johann.schmidt@beispiel-solar.de',
-            street: 'Sonnenallee 42',
-            postalCode: '12045',
-            city: 'Berlin',
-            project: 'Photovoltaik',
-            answers: {
-              dachform: 'Satteldach',
-              dachalter: '8 Jahre',
-              stromverbrauch: '4.500 kWh/Jahr',
-              eigentuemer: 'Ja',
-            },
-            notes: 'Kunde wünscht 10kWp PV-Anlage mit 10kWh Speicher.',
-          },
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setActionToast({
-          type: 'success',
-          message: `Test-Lead erfolgreich an '${buyer.name}' zugestellt! Status: ${data.statusCode} OK.`,
-        });
-        fetchBuyers();
-      } else {
-        setActionToast({ type: 'error', message: data?.message || 'Zustellung fehlgeschlagen' });
-      }
-    } catch (err: any) {
-      setActionToast({ type: 'error', message: err?.message || 'Fehler beim Senden' });
-    } finally {
-      setActionLoading(null);
-      setTimeout(() => setActionToast(null), 5000);
-    }
-  };
-
   const handleSimulateCallback = async (buyer: Buyer, status: 'SOLD' | 'REJECTED') => {
     try {
       setActionLoading(`cb-${buyer.id}-${status}`);
@@ -417,14 +370,7 @@ Content-Type: application/json
 
                   {/* Action Buttons */}
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <button
-                      onClick={() => handleTestDeliver(buyer)}
-                      disabled={actionLoading === `deliver-${buyer.id}`}
-                      className="inline-flex items-center gap-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 px-3 py-1.5 rounded-lg font-bold transition disabled:opacity-50"
-                    >
-                      <Send className="w-3.5 h-3.5 text-sky-600" />
-                      <span>{actionLoading === `deliver-${buyer.id}` ? 'Sendet...' : 'Test-Lead senden'}</span>
-                    </button>
+                    <span />
 
                     <div className="flex items-center gap-1.5">
                       <button

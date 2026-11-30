@@ -32,137 +32,97 @@ interface Shift {
   conflictReason?: string;
 }
 
-const fallbackShifts: Shift[] = [
-  {
-    id: 's1',
-    teamName: 'Call-Center Izmir - Floor 1',
-    userId: '99999999-0000-0000-0000-000000000006',
-    userName: 'Erensamsun Aydin',
-    date: '2026-10-30',
-    startTime: '09:00',
-    endTime: '17:30',
-    status: 'CONFIRMED',
-  },
-  {
-    id: 's2',
-    teamName: 'Call-Center Izmir - Floor 1',
-    userId: '99999999-0000-0000-0000-000000000005',
-    userName: 'Umut Kaya',
-    date: '2026-10-30',
-    startTime: '10:00',
-    endTime: '18:30',
-    status: 'CONFLICT',
-    hasConflict: true,
-    conflictReason: 'Urlaub genehmigt am 30.10. (Herbsturlaub)',
-  },
-  {
-    id: 's3',
-    teamName: 'Linkora Berlin Core',
-    userId: '99999999-0000-0000-0000-000000000007',
-    userName: 'Birgit Schneider',
-    date: '2026-10-30',
-    startTime: '08:30',
-    endTime: '17:00',
-    status: 'CONFIRMED',
-  },
-  {
-    id: 's4',
-    teamName: 'Call-Center Izmir - Floor 2',
-    userId: '99999999-0000-0000-0000-000000000008',
-    userName: 'Kemal Yilmaz',
-    date: '2026-10-31',
-    startTime: '09:00',
-    endTime: '15:00',
-    status: 'CONFIRMED',
-  },
-  {
-    id: 's5',
-    teamName: 'Solar Direkt Hamburg',
-    userId: '99999999-0000-0000-0000-000000000009',
-    userName: 'Sophie Weber',
-    date: '2026-10-31',
-    startTime: '11:00',
-    endTime: '19:30',
-    status: 'CONFIRMED',
-  },
-];
+interface StaffMember {
+  id: string;
+  name: string;
+  team: string;
+  isActive: boolean;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 export default function RotaPage() {
-  const [shifts, setShifts] = useState<Shift[]>(fallbackShifts);
+  const [shifts, setShifts] = useState<Shift[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [date, setDate] = useState('2026-10-30');
+  const [date, setDate] = useState(today());
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('17:30');
-  const [userName, setUserName] = useState('Umut');
+  const [userId, setUserId] = useState('');
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [conflictAlert, setConflictAlert] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const fetchShifts = () => {
     fetch('/api/operations/shifts')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setShifts(data);
-        } else {
-          setShifts(fallbackShifts);
-        }
-      })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => setShifts(Array.isArray(data) ? data : []))
       .catch((err) => {
         console.error('Failed to load shifts:', err);
-        setShifts(fallbackShifts);
+        setShifts([]);
       });
   };
 
   useEffect(() => {
     fetchShifts();
+    fetch('/api/users')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        const list: StaffMember[] = (Array.isArray(data) ? data : [])
+          .filter((u: any) => u.isActive !== false)
+          .map((u: any) => ({ id: u.id, name: u.name || u.username, team: u.team && u.team !== '—' ? u.team : '', isActive: true }));
+        setStaff(list);
+        if (list[0]) setUserId(list[0].id);
+      })
+      .catch(() => setStaff([]));
   }, []);
+
+  const teamTabs = [
+    { id: 'ALL', label: 'Alle Teams' },
+    ...Array.from(new Set(shifts.map((s) => s.teamName).filter((t) => t && t !== '—'))).map((t) => ({ id: t, label: t })),
+  ];
 
   const handleCreateShift = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    const member = staff.find((m) => m.id === userId);
+    if (!member) {
+      setFormError('Bitte einen Mitarbeiter auswählen.');
+      return;
+    }
     try {
       const res = await fetch('/api/operations/shifts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: userName === 'Umut' ? '99999999-0000-0000-0000-000000000005' : '99999999-0000-0000-0000-000000000006',
-          userName,
+          userId: member.id,
+          userName: member.name,
+          teamName: member.team || undefined,
           date,
           startTime,
           endTime,
         }),
       });
-      const created = await res.json();
-      if (created.hasConflict) {
+      const created = await res.json().catch(() => null);
+      if (!res.ok) {
+        const msg = created?.message;
+        setFormError((Array.isArray(msg) ? msg[0] : msg) || 'Schicht konnte nicht gespeichert werden.');
+        return;
+      }
+      if (created?.hasConflict) {
         setConflictAlert(created.conflictReason);
       }
       setShowAddModal(false);
       fetchShifts();
     } catch (err: any) {
       console.error('Failed to create shift:', err);
-      // Optimistic local add
-      const newShift: Shift = {
-        id: 's-' + Date.now(),
-        teamName: 'Call-Center Izmir - Floor 1',
-        userId: userName === 'Umut' ? '99999999-0000-0000-0000-000000000005' : '99999999-0000-0000-0000-000000000006',
-        userName,
-        date,
-        startTime,
-        endTime,
-        status: userName === 'Umut' && date === '2026-10-30' ? 'CONFLICT' : 'CONFIRMED',
-        hasConflict: userName === 'Umut' && date === '2026-10-30',
-        conflictReason: userName === 'Umut' && date === '2026-10-30' ? 'Urlaub genehmigt am 30.10. (Herbsturlaub)' : undefined,
-      };
-      if (newShift.hasConflict) {
-        setConflictAlert(newShift.conflictReason || null);
-      }
-      setShifts((prev) => [newShift, ...prev]);
-      setShowAddModal(false);
+      setFormError('Schicht konnte nicht gespeichert werden (Netzwerkfehler).');
     }
   };
 
   const filteredShifts = shifts.filter((s) => {
     if (teamFilter === 'ALL') return true;
-    return s.teamName.toLowerCase().includes(teamFilter.toLowerCase());
+    return s.teamName === teamFilter;
   });
 
   return (
@@ -196,7 +156,7 @@ export default function RotaPage() {
           <div className="flex items-center gap-2.5">
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-semibold text-slate-600">
               <Clock className="w-3.5 h-3.5 text-amber-500" />
-              <span>KW 44 (26. Okt – 01. Nov 2026)</span>
+              <span>{shifts.length} Schichten geplant</span>
             </div>
 
             <button
@@ -234,12 +194,7 @@ export default function RotaPage() {
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
               <Filter className="w-3.5 h-3.5" /> Team:
             </span>
-            {[
-              { id: 'ALL', label: 'Alle Standorte' },
-              { id: 'Izmir', label: 'CC Izmir' },
-              { id: 'Berlin', label: 'Linkora Berlin' },
-              { id: 'Solar', label: 'Solar Direkt' },
-            ].map((tab) => (
+            {teamTabs.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setTeamFilter(tab.id)}
@@ -265,6 +220,11 @@ export default function RotaPage() {
         </div>
 
         {/* Shifts Grid */}
+        {filteredShifts.length === 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+            Noch keine Schichten eingetragen.
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 stagger-items">
           {filteredShifts.map((s) => (
             <div
@@ -359,15 +319,18 @@ export default function RotaPage() {
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Mitarbeiter / Agent</label>
                   <select
-                    value={userName}
-                    onChange={(e) => setUserName(e.target.value)}
+                    value={userId}
+                    onChange={(e) => setUserId(e.target.value)}
                     className="w-full border border-slate-200 rounded-xl p-2.5 text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
                   >
-                    <option value="Umut">Umut Kaya (Urlaub genehmigt am 30.10.)</option>
-                    <option value="Erensamsun">Erensamsun Aydin</option>
-                    <option value="Birgit">Birgit Schneider</option>
-                    <option value="Kemal">Kemal Yilmaz</option>
+                    {staff.length === 0 && <option value="">Keine aktiven Mitarbeiter</option>}
+                    {staff.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}{m.team ? ` (${m.team})` : ''}
+                      </option>
+                    ))}
                   </select>
+                  {formError && <p className="text-rose-600 font-semibold mt-1.5">{formError}</p>}
                 </div>
 
                 <div>

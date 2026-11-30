@@ -31,83 +31,38 @@ interface ActiveAgent {
   durationCategory: 'light' | 'medium' | 'dark';
 }
 
-const defaultFloorAgents: ActiveAgent[] = [
-  {
-    agentId: '1',
-    name: 'Umut Kaya',
-    companyName: 'Call-Center Izmir',
-    status: 'ON_CALL',
-    statusLabelDe: 'Am Telefon',
-    durationFormatted: '03:42',
-    durationCategory: 'light',
-  },
-  {
-    agentId: '2',
-    name: 'Erensamsun Aydin',
-    companyName: 'Call-Center Izmir',
-    status: 'WAITING',
-    statusLabelDe: 'Wartend',
-    durationFormatted: '00:39',
-    durationCategory: 'light',
-  },
-  {
-    agentId: '3',
-    name: 'Birgit Schneider',
-    companyName: 'Linkora Berlin',
-    status: 'ON_CALL',
-    statusLabelDe: 'Am Telefon',
-    durationFormatted: '07:15',
-    durationCategory: 'medium',
-  },
-  {
-    agentId: '4',
-    name: 'Kemal Yilmaz',
-    companyName: 'Call-Center Izmir',
-    status: 'WRAP_UP',
-    statusLabelDe: 'Nachbearbeitung',
-    durationFormatted: '01:05',
-    durationCategory: 'light',
-  },
-  {
-    agentId: '5',
-    name: 'Sophie Weber',
-    companyName: 'Solar Direkt',
-    status: 'ON_CALL',
-    statusLabelDe: 'Am Telefon',
-    durationFormatted: '02:18',
-    durationCategory: 'light',
-  },
-  {
-    agentId: '6',
-    name: 'Jan Becker',
-    companyName: 'Solar Direkt',
-    status: 'WAITING',
-    statusLabelDe: 'Wartend',
-    durationFormatted: '00:15',
-    durationCategory: 'light',
-  },
-];
+interface WallboardStats {
+  callsToday: number;
+  callsYesterday: number;
+  conversionsToday: number;
+  conversionRatePercent: number;
+  talkSecondsToday: number;
+  avgTalkSeconds: number;
+  reachRatePercent: number;
+  leaderboard: { name: string; conversions: number; calls: number; talk_seconds: number }[];
+}
+
+const hm = (sec: number) => `${Math.floor(sec / 3600)}h ${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}m`;
+const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
 export default function WallboardPage() {
   const { locale } = useI18n();
-  const [agents, setAgents] = useState<ActiveAgent[]>(defaultFloorAgents);
+  const [agents, setAgents] = useState<ActiveAgent[]>([]);
+  const [stats, setStats] = useState<WallboardStats | null>(null);
   const [currentTime, setCurrentTime] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ON_CALL' | 'WAITING' | 'WRAP_UP'>('ALL');
   const [soundEnabled, setSoundEnabled] = useState(false);
 
   const fetchAgents = async () => {
     try {
-      const res = await fetch('/api/dialer/active-agents');
+      const [res, statsRes] = await Promise.all([fetch('/api/dialer/active-agents'), fetch('/api/v1/dashboard/wallboard')]);
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json) && json.length > 0) {
-          setAgents(json);
-        } else {
-          setAgents(defaultFloorAgents);
-        }
+        setAgents(Array.isArray(json) ? json : []);
       }
+      if (statsRes.ok) setStats(await statsRes.json());
     } catch {
-      setAgents(defaultFloorAgents);
+      // keep last values
     }
   };
 
@@ -207,10 +162,8 @@ export default function WallboardPage() {
               </div>
               <span>Anrufe Heute</span>
             </div>
-            <div className="text-3xl md:text-4xl font-black text-white font-mono tracking-tight">248</div>
-            <div className="text-xs text-emerald-400 font-semibold mt-1 flex items-center gap-1">
-              ▲ +18% <span className="text-slate-500 font-normal">vs. gestern</span>
-            </div>
+            <div className="text-3xl md:text-4xl font-black text-white font-mono tracking-tight">{stats?.callsToday ?? 0}</div>
+            <div className="text-xs text-slate-400 mt-1">Gestern: {stats?.callsYesterday ?? 0}</div>
           </div>
 
           <div className="glass-panel-dark rounded-2xl p-5 border border-slate-800/80 hover:border-emerald-500/40 transition-all duration-300">
@@ -220,8 +173,8 @@ export default function WallboardPage() {
               </div>
               <span>Abschlüsse (Termine)</span>
             </div>
-            <div className="text-3xl md:text-4xl font-black text-emerald-400 font-mono tracking-tight">38</div>
-            <div className="text-xs text-slate-400 mt-1">Konversionsrate: 15.3%</div>
+            <div className="text-3xl md:text-4xl font-black text-emerald-400 font-mono tracking-tight">{stats?.conversionsToday ?? 0}</div>
+            <div className="text-xs text-slate-400 mt-1">Konversionsrate: {stats?.conversionRatePercent ?? 0}%</div>
           </div>
 
           <div className="glass-panel-dark rounded-2xl p-5 border border-slate-800/80 hover:border-purple-500/40 transition-all duration-300">
@@ -231,8 +184,8 @@ export default function WallboardPage() {
               </div>
               <span>Gesprächszeit Gesamt</span>
             </div>
-            <div className="text-3xl md:text-4xl font-black text-white font-mono tracking-tight">14h 22m</div>
-            <div className="text-xs text-slate-400 mt-1">Ø 03:28 min pro Anruf</div>
+            <div className="text-3xl md:text-4xl font-black text-white font-mono tracking-tight">{hm(stats?.talkSecondsToday ?? 0)}</div>
+            <div className="text-xs text-slate-400 mt-1">Ø {mmss(stats?.avgTalkSeconds ?? 0)} min pro Gespräch</div>
           </div>
 
           <div className="glass-panel-dark rounded-2xl p-5 border border-slate-800/80 hover:border-amber-500/40 transition-all duration-300">
@@ -242,8 +195,8 @@ export default function WallboardPage() {
               </div>
               <span>Erreichbarkeit</span>
             </div>
-            <div className="text-3xl md:text-4xl font-black text-amber-400 font-mono tracking-tight">32.4%</div>
-            <div className="text-xs text-slate-400 mt-1">Abbruchquote: 1.8% (&le; 3% Cap)</div>
+            <div className="text-3xl md:text-4xl font-black text-amber-400 font-mono tracking-tight">{stats?.reachRatePercent ?? 0}%</div>
+            <div className="text-xs text-slate-400 mt-1">Angenommene / gewählte Anrufe heute</div>
           </div>
         </div>
 
@@ -375,12 +328,17 @@ export default function WallboardPage() {
               </div>
 
               <div className="space-y-3">
-                {[
-                  { rank: 1, name: 'Umut Kaya', score: 14, time: '04:12h', medal: '🥇', tag: 'High-Closer' },
-                  { rank: 2, name: 'Erensamsun Aydin', score: 11, time: '03:45h', medal: '🥈', tag: 'Fast-Paced' },
-                  { rank: 3, name: 'Birgit Schneider', score: 8, time: '02:50h', medal: '🥉', tag: 'Top-Quality' },
-                  { rank: 4, name: 'Kemal Yilmaz', score: 5, time: '02:10h', medal: '4', tag: 'Consistent' },
-                ].map((lead) => (
+                {(stats?.leaderboard || []).length === 0 && (
+                  <div className="text-xs text-slate-500 text-center py-6">Heute noch keine Gespräche.</div>
+                )}
+                {(stats?.leaderboard || []).map((row, i) => ({
+                  rank: i + 1,
+                  name: row.name,
+                  score: row.conversions,
+                  time: hm(row.talk_seconds),
+                  medal: ['🥇', '🥈', '🥉'][i] || String(i + 1),
+                  tag: `${row.calls} Anrufe`,
+                })).map((lead) => (
                   <div
                     key={lead.rank}
                     className="flex items-center justify-between p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800/90 hover:border-slate-700 transition"

@@ -113,7 +113,7 @@ export default function KundeHinzufuegenPage() {
   const { user } = useAuth();
   const { locale } = useI18n();
 
-  const agentName = user?.firstName || user?.username || 'Murat2';
+  const agentName = user?.firstName || user?.username || '';
   const assignedCallerId = user?.callerIdNumber || '+494042925873';
 
   // Project Selection State

@@ -52,6 +52,7 @@ export class MarketplaceController {
   @ApiOperation({ summary: 'List all buyer partner companies with caps, criteria, and return rates' })
   async getBuyers(@CurrentTenant() tenantId?: string) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    await this.marketplaceService.refreshBuyers(tId);
     return this.marketplaceService.getBuyers(tId).map(redactBuyer);
   }
 
@@ -59,6 +60,7 @@ export class MarketplaceController {
   @ApiOperation({ summary: 'Get buyer details' })
   async getBuyer(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    await this.marketplaceService.refreshBuyers(tId);
     return redactBuyer(this.marketplaceService.getBuyer(tId, id));
   }
 
@@ -79,7 +81,7 @@ export class MarketplaceController {
     @CurrentTenant() tenantId?: string
   ) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return redactBuyer(this.marketplaceService.createBuyer(tId, body));
+    return redactBuyer(await this.marketplaceService.createBuyer(tId, body));
   }
 
   @Put('buyers/:id')
@@ -90,7 +92,8 @@ export class MarketplaceController {
     @CurrentTenant() tenantId?: string
   ) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return redactBuyer(this.marketplaceService.updateBuyer(tId, id, body));
+    await this.marketplaceService.refreshBuyers(tId);
+    return redactBuyer(await this.marketplaceService.updateBuyer(tId, id, body));
   }
 
   @Post('deliver')
@@ -276,14 +279,14 @@ export class MarketplaceController {
   @ApiOperation({ summary: 'Get current wallet balance, credit limit, and low balance alert' })
   async getWallet(@CurrentTenant() tenantId?: string) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.walletLedger.getWallet(tId);
+    return this.walletLedger.getWalletFromDb(tId);
   }
 
   @Get('ledger')
   @ApiOperation({ summary: 'Get immutable double-entry ledger transactions' })
   async getLedger(@CurrentTenant() tenantId?: string) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.walletLedger.getLedgerEntries(tId);
+    return this.walletLedger.getLedgerFromDb(tId);
   }
 
   @Get('webhooks')

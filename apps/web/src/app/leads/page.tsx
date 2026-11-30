@@ -180,21 +180,17 @@ export default function LeadsPage() {
 
   // Partner API State
   const [deliveringPartner, setDeliveringPartner] = useState(false);
-  const [selectedBuyerId, setSelectedBuyerId] = useState('buyer-0005-aroundhome');
+  const [selectedBuyerId, setSelectedBuyerId] = useState('buyer-aroundhome');
   const [partnerToast, setPartnerToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [buyersList, setBuyersList] = useState<Array<{ id: string; name: string }>>([
-    { id: 'buyer-0005-aroundhome', name: 'Aroundhome GmbH (TF Bank Partner)' },
-    { id: 'buyer-0001-solar-direkt', name: 'Solar Direkt Deutschland GmbH' },
-    { id: 'buyer-0002-therma-clean', name: 'ThermaClean Wärmepumpen AG' },
-    { id: 'buyer-0003-lift-meister', name: 'LiftMeister Treppenlifte GmbH' },
-  ]);
+  const [buyersList, setBuyersList] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
     fetch('/api/marketplace/buyers')
       .then((res) => res.json())
       .then((data) => {
-        if (data?.buyers && Array.isArray(data.buyers)) {
-          setBuyersList(data.buyers.map((b: any) => ({ id: b.id, name: b.name })));
+        const list = Array.isArray(data) ? data : data?.buyers;
+        if (Array.isArray(list)) {
+          setBuyersList(list.map((b: any) => ({ id: b.id, name: b.name })));
         }
       })
       .catch(() => {});

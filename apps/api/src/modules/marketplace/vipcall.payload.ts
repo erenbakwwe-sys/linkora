@@ -55,6 +55,15 @@ const PFLEGEGRAD: Record<string, string> = {
   PG5: 'Pflegegrad 5',
   BEANTRAGT: 'Pflegegrad beantragt',
 };
+/** VIP Call only accepts: Einfamilienhaus | Zweifamilienhaus | Mehrfamilienhaus / Wohnanlage */
+export function vipCallGebaeudetyp(raw: string): string | null {
+  const v = raw.toLowerCase();
+  if (v.includes('mehrfam') || v.includes('wohnanlage') || v.includes('wohnung')) return 'Mehrfamilienhaus / Wohnanlage';
+  if (v.includes('zweifam')) return 'Zweifamilienhaus';
+  if (v.includes('einfam')) return 'Einfamilienhaus';
+  return null;
+}
+
 const NUTZER: Record<string, string> = { SELBST: 'für sich selbst', ANGEHOERIGER: 'für einen Angehörigen' };
 
 /** Same key style VIP Call uses for questionnaire answers ("wie_alt_ist_ihr_dach"). */
@@ -128,7 +137,9 @@ export function buildVipCallPayload(
     if (TB_ZEIT[h.zeitrahmen]) answers.wann_wird_der_lift_benoetigt = TB_ZEIT[h.zeitrahmen];
     if (h.eigentuemer === 'EIGENTUM') answers.sind_sie_eigentuemer_entscheider = 'Ja';
     if (h.eigentuemer === 'MIETE') answers.sind_sie_eigentuemer_entscheider = 'Nein';
-    if (s(h.haustyp)) answers.um_welchen_gebaeudetyp_handelt_es_sich = s(h.haustyp);
+    const gebaeude = s(h.haustyp) ? vipCallGebaeudetyp(s(h.haustyp)) : null;
+    if (gebaeude) answers.um_welchen_gebaeudetyp_handelt_es_sich = gebaeude;
+    else if (s(h.haustyp)) noteParts.push(`Gebäudetyp: ${s(h.haustyp)}`);
     const details = [
       TB_TREPPE[h.treppenform] && `Treppe ${TB_TREPPE[h.treppenform]}`,
       INNEN_AUSSEN[h.innenAussen] && `Lift ${INNEN_AUSSEN[h.innenAussen]}`,
@@ -157,8 +168,8 @@ export function buildVipCallPayload(
     customer,
     answers,
     consent: {
-      recording: Boolean(recordingUrl),
-      ...(recordingUrl ? { recorded_at: optIn } : {}),
+      // VIP Call rejects recording=false: only send the flag when a recording exists.
+      ...(recordingUrl ? { recording: true, recorded_at: optIn } : {}),
       source: s(prov.source) || (extra.partner ? `Partner: ${extra.partner}` : 'Telefonat'),
       contact: true,
       contact_at: optIn,

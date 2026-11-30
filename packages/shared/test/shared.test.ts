@@ -1,3 +1,4 @@
+import { normalizePhoneNumber } from '../src/utils/phone.js';
 import {
   LoginSchema,
   CreateTenantSchema,
@@ -76,5 +77,20 @@ describe('Shared Domain Contracts & Zod Schemas', () => {
     expect(ScoreBand.B).toBe('B');
     expect(ScoreBand.C).toBe('C');
     expect(ScoreBand.D).toBe('D');
+  });
+});
+
+describe('phone numbers with country code but without "+"', () => {
+
+  it.each([
+    ['491776050609', '+491776050609'],
+    ['49531378116', '+49531378116'],
+    ['4915209809955', '+4915209809955'],
+    ['0049 177 6050609', '+491776050609'],
+    ['+49 177 6050609', '+491776050609'],
+    ['0177 6050609', '+491776050609'],
+    ['0911 601679', '+49911601679'],
+  ])('%s -> %s', (raw, e164) => {
+    expect(normalizePhoneNumber(raw).e164).toBe(e164);
   });
 });

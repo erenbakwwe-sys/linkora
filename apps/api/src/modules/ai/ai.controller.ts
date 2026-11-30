@@ -21,8 +21,8 @@ export class AiController {
 
   @Get('scores/:leadId')
   @ApiOperation({ summary: 'Get score history for a lead' })
-  async getScoresForLead(@Param('leadId') leadId: string) {
-    return this.aiService.getScoresForLead(leadId);
+  async getScoresForLead(@Param('leadId') leadId: string, @CurrentTenant() tenantId: string) {
+    return this.aiService.getScoresForLead(tenantId, leadId);
   }
 
   @Post('analyze-call')
@@ -43,28 +43,28 @@ export class AiController {
   async reviewQcItem(
     @Param('id') qcId: string,
     @Body('action') action: 'APPROVE' | 'REJECT' | 'RE_CALL',
-    @Body('notes') notes?: string,
-    @CurrentTenant() tenantId?: string,
+    @Body('notes') notes: string,
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.aiService.reviewQcItem(tId, qcId, action, notes);
+    return this.aiService.reviewQcItem(tenantId, qcId, action, notes, user?.id);
   }
 
   @Get('calibration-report')
   @ApiOperation({ summary: 'Conversion calibration report: Predicted vs Actual per Score Band (A, B, C, D) & Model Drift' })
-  async getCalibrationReport() {
-    return this.aiService.getCalibrationReport();
+  async getCalibrationReport(@CurrentTenant() tenantId: string) {
+    return this.aiService.getCalibrationReport(tenantId);
   }
 
   @Get('tr-assist/:leadId')
   @ApiOperation({ summary: 'Get tactical Turkish call brief, objection responses, and calling window' })
-  async getTrBrief(@Param('leadId') leadId: string) {
-    return this.aiService.getTrBrief(leadId);
+  async getTrBrief(@Param('leadId') leadId: string, @CurrentTenant() tenantId: string) {
+    return this.aiService.getTrBrief(tenantId, leadId);
   }
 
   @Get('tr-call-list')
   @ApiOperation({ summary: 'Get AI-prioritized call list for Turkish call center agents' })
-  async getPrioritizedTrCallList() {
-    return this.aiService.getPrioritizedTrCallList();
+  async getPrioritizedTrCallList(@CurrentTenant() tenantId: string) {
+    return this.aiService.getPrioritizedTrCallList(tenantId);
   }
 }

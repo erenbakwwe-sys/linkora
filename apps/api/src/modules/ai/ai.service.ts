@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DatabaseService } from '../../common/services/database.service.js';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import {
   MockLlmProvider,
   GeminiProvider,
@@ -50,80 +50,6 @@ export class AiService {
     this.scoringEngine = new ScoringEngine(this.provider, { lowConfidenceThreshold: 0.65 });
     this.conversationAnalyzer = new ConversationAnalyzer(this.provider);
     this.trAssistEngine = new TrAssistEngine(this.provider);
-
-    this.seedSampleOutcomes();
-    this.seedSampleQcItems();
-  }
-
-  private seedSampleOutcomes() {
-    // Seed outcomes to give instant calibration report
-    const sampleOutcomes: OutcomeRecord[] = [
-      { leadId: randomUUID(), score: 86, scoreBand: 'A', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 89, scoreBand: 'A', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 91, scoreBand: 'A', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 84, scoreBand: 'A', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 82, scoreBand: 'A', outcomeType: 'STORNO' },
-
-      { leadId: randomUUID(), score: 72, scoreBand: 'B', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 68, scoreBand: 'B', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 65, scoreBand: 'B', outcomeType: 'STORNO' },
-      { leadId: randomUUID(), score: 70, scoreBand: 'B', outcomeType: 'STORNO' },
-      { leadId: randomUUID(), score: 66, scoreBand: 'B', outcomeType: 'STORNO' },
-      { leadId: randomUUID(), score: 64, scoreBand: 'B', outcomeType: 'STORNO' },
-
-      { leadId: randomUUID(), score: 48, scoreBand: 'C', outcomeType: 'CONFIRMED' },
-      { leadId: randomUUID(), score: 52, scoreBand: 'C', outcomeType: 'STORNO' },
-      { leadId: randomUUID(), score: 45, scoreBand: 'C', outcomeType: 'STORNO' },
-
-      { leadId: randomUUID(), score: 25, scoreBand: 'D', outcomeType: 'STORNO' },
-      { leadId: randomUUID(), score: 18, scoreBand: 'D', outcomeType: 'STORNO' },
-    ];
-    this.inMemoryOutcomes.push(...sampleOutcomes);
-  }
-
-  private seedSampleQcItems() {
-    this.inMemoryQcQueue.push(
-      {
-        id: 'qc-item-1',
-        tenantId: '11111111-1111-1111-1111-111111111111',
-        leadId: '77777777-0000-0000-0000-000000000003',
-        customerName: 'Sabine Fischer',
-        phone: '+491605554321',
-        city: 'Augsburg',
-        product: 'Photovoltaik',
-        reason: 'LOW_CONFIDENCE',
-        confidence: 0.58,
-        score: 42,
-        scoreBand: 'C',
-        explanation: {
-          summary: 'Eigentümerstatus im Datensatz widersprüchlich (Angabe "Ehemann ist Eigentümer", Vollmacht fehlt).',
-          positives: ['Hoher Stromverbrauch'],
-          risks: ['Vollmacht unklar'],
-        },
-        status: 'PENDING',
-        createdAt: new Date(Date.now() - 3600000).toISOString(),
-      },
-      {
-        id: 'qc-item-2',
-        tenantId: '11111111-1111-1111-1111-111111111111',
-        leadId: '77777777-0000-0000-0000-000000000004',
-        customerName: 'Thomas Wagner',
-        phone: '+491728889900',
-        city: 'Nürnberg',
-        product: 'Wärmepumpe',
-        reason: 'COMPLIANCE_WARNING',
-        confidence: 0.88,
-        score: 78,
-        scoreBand: 'B',
-        explanation: {
-          summary: 'Hinweis auf kostenlose und unverbindliche Beratung im Call-Transkript nur undeutlich formuliert.',
-          positives: ['Termin vereinbart für Donnerstag'],
-          risks: ['Unverbindlichkeitshinweis prüfen'],
-        },
-        status: 'PENDING',
-        createdAt: new Date(Date.now() - 1800000).toISOString(),
-      }
-    );
   }
 
   public async scoreLead(tenantId: string, leadId: string, leadDataOverride?: Record<string, any>): Promise<LeadScoreResult> {
@@ -144,15 +70,7 @@ export class AiService {
     }
 
     if (!leadData) {
-      // Fallback lead stub
-      leadData = {
-        id: leadId,
-        firstName: 'Maximilian',
-        lastName: 'Weber',
-        city: 'München',
-        is_homeowner: true,
-        electricity_bill: 150,
-      };
+      throw new NotFoundException(`Lead ${leadId} nicht gefunden.`);
     }
 
     const result = await this.scoringEngine.evaluateLead(leadData, 'v1.0');
@@ -170,8 +88,8 @@ export class AiService {
         leadId,
         customerName: `${leadData.first_name || leadData.firstName || ''} ${leadData.last_name || leadData.lastName || ''}`.trim() || 'Unbekannt',
         phone: leadData.phone_e164 || leadData.phone || '',
-        city: leadData.city || 'München',
-        product: leadData.product || 'Photovoltaik',
+        city: leadData.city || '',
+        product: leadData.product || leadData.project_name || '',
         reason: 'LOW_CONFIDENCE',
         confidence: result.confidence,
         score: result.score0100,
@@ -208,60 +126,145 @@ export class AiService {
     return result;
   }
 
-  public async getScoresForLead(leadId: string): Promise<LeadScoreResult[]> {
-    return this.inMemoryScores.get(leadId) || [];
+  public async getScoresForLead(tenantId: string, leadId: string): Promise<any[]> {
+    if (!isDatabaseConfigured()) return this.inMemoryScores.get(leadId) || [];
+    if (!/^[0-9a-f-]{36}$/i.test(leadId)) return [];
+    const res = await this.db.query(
+      `SELECT * FROM lead_scores WHERE lead_id = $1 AND tenant_id = $2 ORDER BY created_at DESC`,
+      [leadId, tenantId],
+    );
+    return res.rows;
   }
 
   public async analyzeCallTranscript(turns: ConversationTurn[]) {
     return this.conversationAnalyzer.analyze(turns);
   }
 
+  /**
+   * QC queue: real leads waiting for review (status QC_PENDING / IN_REVIEW) and leads whose
+   * latest AI score has low confidence. No sample items.
+   */
   public async getQcQueue(tenantId: string): Promise<QcQueueItem[]> {
-    return this.inMemoryQcQueue.filter((item) => item.tenantId === tenantId);
+    if (!isDatabaseConfigured()) return this.inMemoryQcQueue.filter((i) => i.tenantId === tenantId);
+    const res = await this.db.query(
+      `SELECT l.id, l.first_name, l.last_name, l.phone_e164, l.city, l.status, l.created_at, p.name AS product,
+              s.confidence, s.score_0_100, s.score_band, s.explanation
+       FROM leads l
+       LEFT JOIN projects p ON p.id = l.project_id
+       LEFT JOIN LATERAL (
+         SELECT * FROM lead_scores ls WHERE ls.lead_id = l.id ORDER BY ls.created_at DESC LIMIT 1
+       ) s ON true
+       WHERE l.tenant_id = $1
+         AND (l.status IN ('QC_PENDING', 'IN_REVIEW') OR (l.status = 'NEW' AND s.confidence < 0.65))
+       ORDER BY l.created_at DESC
+       LIMIT 200`,
+      [tenantId],
+    );
+    return res.rows.map((r: any) => ({
+      id: r.id,
+      tenantId,
+      leadId: r.id,
+      customerName: `${r.first_name || ''} ${r.last_name || ''}`.trim(),
+      phone: r.phone_e164 || '',
+      city: r.city || '',
+      product: r.product || '',
+      reason: r.confidence !== null && Number(r.confidence) < 0.65 ? 'LOW_CONFIDENCE' : 'DATA_MISMATCH',
+      confidence: r.confidence !== null ? Number(r.confidence) : 0,
+      score: r.score_0_100 !== null ? Number(r.score_0_100) : 0,
+      scoreBand: r.score_band || '—',
+      explanation: r.explanation || { summary: 'Manuelle Prüfung angefordert.', positives: [], risks: [] },
+      status: 'PENDING',
+      createdAt: new Date(r.created_at).toISOString(),
+    }));
   }
 
+  /** QC decision on a lead: APPROVE -> CONFIRMED, REJECT -> STORNO, RE_CALL -> back to NEW. */
   public async reviewQcItem(
     tenantId: string,
     qcId: string,
     action: 'APPROVE' | 'REJECT' | 'RE_CALL',
-    notes?: string
+    notes?: string,
+    actorId?: string,
   ): Promise<QcQueueItem> {
-    const item = this.inMemoryQcQueue.find((q) => q.id === qcId && q.tenantId === tenantId);
-    if (!item) {
-      throw new NotFoundException(`QC Item ${qcId} nicht gefunden.`);
+    const next = action === 'APPROVE' ? 'CONFIRMED' : action === 'REJECT' ? 'STORNO' : action === 'RE_CALL' ? 'NEW' : null;
+    if (!next) throw new NotFoundException('Ungültige Aktion.');
+    if (!isDatabaseConfigured()) {
+      const item = this.inMemoryQcQueue.find((q) => q.id === qcId && q.tenantId === tenantId);
+      if (!item) throw new NotFoundException(`QC Item ${qcId} nicht gefunden.`);
+      item.status = action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'RE_CALL_REQUESTED';
+      return item;
     }
-
-    if (action === 'APPROVE') item.status = 'APPROVED';
-    else if (action === 'REJECT') item.status = 'REJECTED';
-    else if (action === 'RE_CALL') item.status = 'RE_CALL_REQUESTED';
-
-    return item;
+    const current = (await this.getQcQueue(tenantId)).find((q) => q.id === qcId);
+    if (!current) throw new NotFoundException(`QC Item ${qcId} nicht gefunden.`);
+    await this.db.query(`UPDATE leads SET status = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3`, [next, qcId, tenantId]);
+    await this.db.query(
+      `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, $4, 'USER', $5)`,
+      [randomUUID(), qcId, tenantId, `QC_${action}`, JSON.stringify({ notes: notes || null, actorId: actorId || null })],
+    ).catch(() => undefined);
+    return { ...current, status: action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'RE_CALL_REQUESTED' };
   }
 
-  public async getCalibrationReport(): Promise<any> {
-    return CalibrationEngine.generateReport(this.inMemoryOutcomes);
+  /** Predicted (score band) vs. actual outcome, from real scored leads with a final status. */
+  public async getCalibrationReport(tenantId?: string): Promise<any> {
+    let outcomes: OutcomeRecord[] = [];
+    if (isDatabaseConfigured() && tenantId) {
+      const res = await this.db.query(
+        `SELECT DISTINCT ON (l.id) l.id, l.status, s.score_0_100, s.score_band
+         FROM leads l JOIN lead_scores s ON s.lead_id = l.id
+         WHERE l.tenant_id = $1 AND l.status IN ('CONFIRMED', 'SOLD', 'ROUTED', 'STORNO', 'REJECTED', 'RETURNED')
+         ORDER BY l.id, s.created_at DESC`,
+        [tenantId],
+      );
+      outcomes = res.rows.map((r: any) => ({
+        leadId: r.id,
+        score: Number(r.score_0_100),
+        scoreBand: r.score_band,
+        outcomeType: ['CONFIRMED', 'SOLD', 'ROUTED'].includes(r.status) ? 'CONFIRMED' : 'STORNO',
+      })) as OutcomeRecord[];
+    }
+    return CalibrationEngine.generateReport(outcomes);
   }
 
-  public async getTrBrief(leadId: string, leadData?: Record<string, any>) {
-    const data = leadData || {
-      id: leadId,
-      first_name: 'Stefan',
-      last_name: 'Bauer',
-      city: 'Stuttgart',
-      is_homeowner: true,
-      electricity_bill: 140,
-      ownership: 'Hauseigentümer',
+  private async loadLeadForTr(tenantId: string, leadId: string) {
+    if (!isDatabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(leadId)) return null;
+    const res = await this.db.query(
+      `SELECT l.*, p.name AS project_name FROM leads l LEFT JOIN projects p ON p.id = l.project_id
+       WHERE l.id = $1 AND l.tenant_id = $2`,
+      [leadId, tenantId],
+    );
+    return res.rows[0] || null;
+  }
+
+  private toTrLead(r: any) {
+    const h = r.extra_data?.hyperion || {};
+    return {
+      id: r.id,
+      first_name: r.first_name,
+      last_name: r.last_name,
+      city: r.city,
+      projectName: r.project_name,
+      phone: r.phone_e164,
+      is_homeowner: h.eigentuemer ? h.eigentuemer === 'EIGENTUM' : undefined,
     };
-    return this.trAssistEngine.getLeadBrief(data);
   }
 
-  public async getPrioritizedTrCallList(): Promise<PrioritizedTrLead[]> {
-    const sampleLeads = [
-      { id: '77777777-0000-0000-0000-000000000001', first_name: 'Maximilian', last_name: 'Weber', is_homeowner: true, electricity_bill: 180, city: 'München', projectName: 'Photovoltaik', phone: '+491714567890' },
-      { id: '77777777-0000-0000-0000-000000000002', first_name: 'Anna', last_name: 'Schneider', is_homeowner: true, electricity_bill: 150, city: 'Köln', projectName: 'Wärmepumpe', phone: '+491512345678' },
-      { id: '77777777-0000-0000-0000-000000000003', first_name: 'Sabine', last_name: 'Fischer', is_homeowner: false, electricity_bill: 75, city: 'Augsburg', projectName: 'Photovoltaik', phone: '+491605554321' },
-      { id: '77777777-0000-0000-0000-000000000004', first_name: 'Thomas', last_name: 'Wagner', is_homeowner: true, electricity_bill: 130, city: 'Nürnberg', projectName: 'Wärmepumpe', phone: '+491728889900' },
-    ];
-    return this.trAssistEngine.prioritizeCallList(sampleLeads);
+  public async getTrBrief(tenantId: string, leadId: string) {
+    const lead = await this.loadLeadForTr(tenantId, leadId);
+    if (!lead) throw new NotFoundException(`Lead ${leadId} nicht gefunden.`);
+    return this.trAssistEngine.getLeadBrief(this.toTrLead(lead));
+  }
+
+  /** Prioritized call list built from real, dialable leads. */
+  public async getPrioritizedTrCallList(tenantId?: string): Promise<PrioritizedTrLead[]> {
+    if (!isDatabaseConfigured() || !tenantId) return [];
+    const res = await this.db.query(
+      `SELECT l.*, p.name AS project_name FROM leads l LEFT JOIN projects p ON p.id = l.project_id
+       WHERE l.tenant_id = $1 AND l.status = 'NEW' AND l.consent_verified = true AND l.dnc_flag = false
+       ORDER BY l.created_at DESC LIMIT 100`,
+      [tenantId],
+    );
+    if (res.rows.length === 0) return [];
+    return this.trAssistEngine.prioritizeCallList(res.rows.map((r: any) => this.toTrLead(r)));
   }
 }

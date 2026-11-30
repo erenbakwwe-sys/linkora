@@ -52,7 +52,7 @@ export class UsersService implements OnModuleInit {
       role: 'Agent',
       team: 'MD-Team',
       isActive: true,
-      callerIdNumber: '+49 40 42925873',
+      callerIdNumber: null,
       lastLogin: 'vor 5 Min.',
       createdAt: '31.10.2026',
       builtin: 'agent',
@@ -66,7 +66,7 @@ export class UsersService implements OnModuleInit {
       role: 'Agent',
       team: 'MD-Team',
       isActive: true,
-      callerIdNumber: '+49 30 901820',
+      callerIdNumber: null,
       lastLogin: 'vor 18 Std.',
       createdAt: '13.08.2026',
       builtin: 'agent',
@@ -94,7 +94,7 @@ export class UsersService implements OnModuleInit {
       role: 'Firmen-Admin',
       team: '—',
       isActive: true,
-      callerIdNumber: '+49 89 203040',
+      callerIdNumber: null,
       lastLogin: 'vor 1 Std.',
       createdAt: '02.10.2026',
       builtin: 'admin',
@@ -108,7 +108,7 @@ export class UsersService implements OnModuleInit {
       role: 'Firmen-Admin',
       team: '—',
       isActive: true,
-      callerIdNumber: '+49 40 325510',
+      callerIdNumber: null,
       lastLogin: 'vor 18 Std.',
       createdAt: '02.10.2026',
       builtin: 'admin',
@@ -136,7 +136,7 @@ export class UsersService implements OnModuleInit {
       role: 'Firmen-Admin',
       team: '—',
       isActive: true,
-      callerIdNumber: '+49 221 498230',
+      callerIdNumber: null,
       lastLogin: 'vor 24 Tagen',
       createdAt: '10.08.2026',
       builtin: 'admin',
@@ -157,14 +157,14 @@ export class UsersService implements OnModuleInit {
     },
   ];
 
-  private freeCallerNumbers: string[] = [
-    '+49 30 901821 (Berlin Hauptnummer)',
-    '+49 89 203045 (München Pool)',
-    '+49 40 325519 (Hamburg Pool)',
-    '+49 221 498235 (Köln Pool)',
-    '+49 69 975820 (Frankfurt Pool)',
-    '+49 711 216080 (Stuttgart Pool)',
-  ];
+  /** Caller-ID numbers that can be assigned to agents (env CALLER_ID_POOL, comma separated). */
+  private get freeCallerNumbers(): string[] {
+    const pool = (process.env.CALLER_ID_POOL || process.env.GITASIS_CALLER_ID || '')
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+    return Array.from(new Set(pool));
+  }
 
   constructor(private db: DatabaseService) {}
 
@@ -662,7 +662,7 @@ export class UsersService implements OnModuleInit {
       role: dto.role || 'Agent',
       team: dto.team?.trim() || 'MD-Team',
       isActive: true,
-      callerIdNumber: dto.callerIdNumber || '+49 40 42925873',
+      callerIdNumber: dto.callerIdNumber || null,
       lastLogin: '—',
       createdAt: new Date().toLocaleDateString('de-DE'),
       passwordHash: hashed,

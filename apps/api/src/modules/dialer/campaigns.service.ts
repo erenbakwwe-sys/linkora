@@ -20,41 +20,8 @@ export interface CampaignDto {
   pacing: PacingResult;
 }
 
-// Memory store fallback
-const memoryCampaigns = new Map<string, any>([
-  [
-    'aaaaaaaa-1111-0000-0000-000000000001',
-    {
-      id: 'aaaaaaaa-1111-0000-0000-000000000001',
-      tenantId: '11111111-1111-1111-1111-111111111111',
-      projectId: 'cccccccc-0000-0000-0000-000000000001',
-      projectName: 'Photovoltaik',
-      name: 'PV Deutschland Outbound Q4',
-      dialingMode: 'POWER',
-      pacingTempo: 5,
-      maxAbandonRate: 3.0,
-      status: 'ACTIVE',
-      totalLeads: 450,
-      contactedLeads: 182,
-    },
-  ],
-  [
-    'aaaaaaaa-1111-0000-0000-000000000002',
-    {
-      id: 'aaaaaaaa-1111-0000-0000-000000000002',
-      tenantId: '11111111-1111-1111-1111-111111111111',
-      projectId: 'cccccccc-0000-0000-0000-000000000002',
-      projectName: 'Wärmepumpe',
-      name: 'Wärmepumpen Sanierung 2026',
-      dialingMode: 'PROGRESSIVE',
-      pacingTempo: 3,
-      maxAbandonRate: 3.0,
-      status: 'ACTIVE',
-      totalLeads: 230,
-      contactedLeads: 74,
-    },
-  ],
-]);
+// Dialer campaigns created at runtime (no demo campaigns)
+const memoryCampaigns = new Map<string, any>();
 
 @Injectable()
 export class CampaignsService {
@@ -161,67 +128,35 @@ export class CampaignsService {
   // ========================================================
   // KAMPAGNEN MANAGEMENT VIEW (Matching UI Reference)
   // ========================================================
-  private managementCount = 4;
-  private availableTeams = ['Testcalendra', 'MD-Team', 'Izmir Core', 'Solar Direkt'];
+  private managementCount = 1;
 
-  private managementCampaigns = [
-    {
-      id: 'camp-1',
-      number: 1,
-      name: 'Kampanya 1',
-      companyName: 'Linkora',
-      status: 'Offen' as const,
-      isActive: true,
-      tempo: 5,
-      teams: [] as string[],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [] as { id: string; name: string; count: number; createdAt: string }[],
-    },
-    {
-      id: 'camp-2',
-      number: 2,
-      name: 'Kampanya 2',
-      companyName: 'Linkora',
-      status: 'Offen' as const,
-      isActive: true,
-      tempo: 5,
-      teams: [] as string[],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [] as { id: string; name: string; count: number; createdAt: string }[],
-    },
-    {
-      id: 'camp-3',
-      number: 3,
-      name: 'Kampanya 3',
-      companyName: 'Linkora',
-      status: 'Offen' as const,
-      isActive: true,
-      tempo: 5,
-      teams: [] as string[],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [] as { id: string; name: string; count: number; createdAt: string }[],
-    },
-    {
-      id: 'camp-4',
-      number: 4,
-      name: 'Kampanya 4',
-      companyName: 'Linkora',
-      status: 'Offen' as const,
-      isActive: true,
-      tempo: 5,
-      teams: [] as string[],
-      dataPackagesCount: 0,
-      contactsCount: 0,
-      newContactsCount: 0,
-      dataPackages: [] as { id: string; name: string; count: number; createdAt: string }[],
-    },
-  ];
+  private managementCampaigns: Array<{
+    id: string;
+    number: number;
+    name: string;
+    companyName: string;
+    status: 'Offen';
+    isActive: boolean;
+    tempo: number;
+    teams: string[];
+    dataPackagesCount: number;
+    contactsCount: number;
+    newContactsCount: number;
+    dataPackages: { id: string; name: string; count: number; createdAt: string }[];
+  }> = [];
+
+  /** Teams that actually exist (from the user accounts). */
+  private async loadTeams(tenantId: string): Promise<string[]> {
+    try {
+      const res = await this.db.query(
+        `SELECT DISTINCT team FROM users WHERE tenant_id = $1 AND team IS NOT NULL AND team <> '' AND team <> '—' ORDER BY team`,
+        [tenantId],
+      );
+      return res.rows.map((r: any) => r.team);
+    } catch {
+      return [];
+    }
+  }
 
   async getManagementData(tenantId: string) {
     // Ensure array has at least managementCount items
@@ -231,7 +166,7 @@ export class CampaignsService {
         id: `camp-${num}`,
         number: num,
         name: `Kampanya ${num}`,
-        companyName: 'Linkora',
+        companyName: '',
         status: 'Offen',
         isActive: true,
         tempo: 5,
@@ -244,17 +179,17 @@ export class CampaignsService {
     }
 
     return {
-      activeCompany: 'Calendra',
+      activeCompany: '',
       campaignCount: this.managementCount,
       campaigns: this.managementCampaigns.slice(0, this.managementCount),
-      availableTeams: this.availableTeams,
+      availableTeams: await this.loadTeams(tenantId),
     };
   }
 
-  async setCampaignCount(count: number) {
+  async setCampaignCount(count: number, tenantId = '') {
     const validCount = Math.max(1, Math.min(20, count || 4));
     this.managementCount = validCount;
-    return this.getManagementData('default');
+    return this.getManagementData(tenantId);
   }
 
   async saveManagementCampaign(id: string, body: any) {
@@ -278,10 +213,11 @@ export class CampaignsService {
     }
 
     const pkgName = name?.trim() || `Paket-${camp.dataPackages.length + 1}`;
+    // No invented contacts: a package starts empty until real leads are assigned to it
     const newPkg = {
       id: `pkg-${Date.now()}`,
       name: pkgName,
-      count: 50,
+      count: 0,
       createdAt: new Date().toLocaleDateString('de-DE'),
     };
 

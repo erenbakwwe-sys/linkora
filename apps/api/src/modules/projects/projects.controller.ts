@@ -10,32 +10,32 @@ export class ProjectsController {
 
   @Get('management-data')
   @ApiOperation({ summary: 'Get full project management state matching UI' })
-  getManagementData(@Query('company') company?: string) {
-    return this.projectsService.getProjectManagementData(company);
+  getManagementData(@CurrentTenant() tenantId: string) {
+    return this.projectsService.getProjectManagementData(tenantId);
   }
 
   @Post('add-custom-type')
   @ApiOperation({ summary: 'Add a new firmeneigenen Projekttyp' })
-  addCustomType(@Body() body: { name: string }) {
-    return this.projectsService.addCustomProjectType(body.name);
+  addCustomType(@Body() body: { name: string }, @CurrentTenant() tenantId: string) {
+    return this.projectsService.addCustomProjectType(tenantId, body?.name);
   }
 
   @Post('activate-global-types')
   @ApiOperation({ summary: 'Activate selected global project types' })
-  activateGlobalTypes(@Body() body: { names: string[] }) {
-    return this.projectsService.activateGlobalProjectTypes(body.names);
+  activateGlobalTypes(@Body() body: { names: string[] }, @CurrentTenant() tenantId: string) {
+    return this.projectsService.activateGlobalProjectTypes(tenantId, body?.names);
   }
 
   @Delete('types/:id')
   @ApiOperation({ summary: 'Deactivate a project type' })
-  deactivateType(@Param('id') id: string) {
-    return { success: this.projectsService.removeProjectType(id) };
+  async deactivateType(@Param('id') id: string, @CurrentTenant() tenantId: string) {
+    return { success: await this.projectsService.removeProjectType(tenantId, id) };
   }
 
   @Post('assign-team')
   @ApiOperation({ summary: 'Assign project types to a specific team' })
-  assignTeam(@Body() body: { teamName: string; projectIds: string[] }) {
-    return this.projectsService.assignTeamProjectTypes(body.teamName, body.projectIds);
+  assignTeam(@Body() body: { teamName: string; projectIds: string[] }, @CurrentTenant() tenantId: string) {
+    return this.projectsService.assignTeamProjectTypes(tenantId, body?.teamName, body?.projectIds);
   }
 
   @Get()

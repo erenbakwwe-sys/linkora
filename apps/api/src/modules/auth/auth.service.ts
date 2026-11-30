@@ -155,7 +155,7 @@ export class AuthService {
         tenant_id: memUser.tenantId || '11111111-1111-1111-1111-111111111111',
         tenant_name: 'Linkora',
         tenant_slug: 'linkora',
-        caller_id_number: memUser.callerIdNumber || (isManager ? '+49 40 325510' : '+49 40 42925873'),
+        caller_id_number: memUser.callerIdNumber || null,
         team: memUser.team || (isManager ? '—' : 'MD-Team'),
         wallet_balance: 10.0,
         low_balance_threshold_eur: 10.0,
@@ -206,7 +206,7 @@ export class AuthService {
         mode: user.default_mode || 'AGENT',
         language: user.language || 'de',
         tenantId: user.tenant_id,
-        callerIdNumber: user.caller_id_number || (user.default_mode === 'MANAGER' ? '+49 40 325510' : '+49 40 42925873'),
+        callerIdNumber: user.caller_id_number || null,
         team: user.team || (user.default_mode === 'MANAGER' ? '—' : 'MD-Team'),
       },
       tenant: {

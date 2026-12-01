@@ -100,6 +100,15 @@ export function planLeadEdit(current: any, body: any): LeadEditPlan {
         continue;
       }
       next = v || null;
+    } else if (key === 'nutzergewicht') {
+      // body weight of the person using the lift, in kg (needed for the lift's load class)
+      const v = str(raw).replace(',', '.');
+      const n = v ? Number(v) : NaN;
+      if (v && (!Number.isFinite(n) || n < 20 || n > 300)) {
+        plan.errors['answers.nutzergewicht'] = 'Gewicht in kg (20–300)';
+        continue;
+      }
+      next = v ? Math.round(n) : null;
     } else if (key === 'etagen') {
       const v = str(raw);
       if (v && !/^\d{1,2}$/.test(v)) {

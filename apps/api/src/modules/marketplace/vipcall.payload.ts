@@ -153,6 +153,7 @@ export function buildVipCallPayload(
       TB_TREPPE[h.treppenform] && `Treppe ${TB_TREPPE[h.treppenform]}`,
       INNEN_AUSSEN[h.innenAussen] && `Lift ${INNEN_AUSSEN[h.innenAussen]}`,
       h.etagen && `${h.etagen} Etage(n)`,
+      h.nutzergewicht && `Nutzergewicht: ${h.nutzergewicht} kg`,
       NUTZER[h.nutzer] && `Lift ${NUTZER[h.nutzer]}`,
       PFLEGEGRAD[h.pflegegrad],
       s(h.besteErreichbarkeit) && `Erreichbar: ${s(h.besteErreichbarkeit)}`,

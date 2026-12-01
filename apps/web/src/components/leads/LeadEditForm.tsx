@@ -103,6 +103,7 @@ export function LeadEditForm({ lead, showTreppenlift, alreadyDelivered, onCancel
   const [answers, setAnswers] = useState<Record<string, string>>(() => ({
     ...Object.fromEntries(Object.keys(OPTIONS).map((k) => [k, h[k] ? String(h[k]) : ''])),
     etagen: h.etagen != null ? String(h.etagen) : '',
+    nutzergewicht: h.nutzergewicht != null ? String(h.nutzergewicht) : '',
     besteErreichbarkeit: h.besteErreichbarkeit || '',
     notizen: h.notizen || '',
   }));
@@ -198,6 +199,17 @@ export function LeadEditForm({ lead, showTreppenlift, alreadyDelivered, onCancel
                 {err(`answers.${k}`)}
               </label>
             ))}
+            <label className="block">
+              <span className="text-[11px] font-semibold text-slate-600">Gewicht des Nutzers (kg)</span>
+              <input
+                inputMode="numeric"
+                placeholder="z. B. 85"
+                value={answers.nutzergewicht}
+                onChange={(e) => setAnswers((a) => ({ ...a, nutzergewicht: e.target.value }))}
+                className={inputCls}
+              />
+              {err('answers.nutzergewicht')}
+            </label>
             <label className="block">
               <span className="text-[11px] font-semibold text-slate-600">Anzahl Etagen</span>
               <input

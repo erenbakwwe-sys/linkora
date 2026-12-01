@@ -70,6 +70,11 @@ interface Lead {
   audioFileName?: string;
   partnerStatus?: string;
   partnerName?: string;
+  /** VIP Call / Aroundhome result (from the delivery response and the status webhook) */
+  partnerCode?: string | null;
+  partnerLabel?: string | null;
+  partnerMoney?: { amount?: number; currency?: string; state?: string } | null;
+  partnerVipId?: string | number | null;
   partnerDeliveryId?: string;
   commissionEur?: number;
 }
@@ -224,9 +229,19 @@ export default function LeadsPage() {
         setLeads(
           all.map((l: any) => {
             const d = l.extra_data?.aroundhomeDelivery;
-            return d?.ok
-              ? { ...l, partnerName: 'Aroundhome GmbH', partnerStatus: 'ÜBERMITTELT', partnerDeliveryId: d.externalId }
-              : l;
+            if (!d?.ok) return l;
+            const p = d.partner || {};
+            const first = d.response?.lead || {};
+            return {
+              ...l,
+              partnerName: 'Aroundhome GmbH',
+              partnerStatus: 'ÜBERMITTELT',
+              partnerDeliveryId: d.externalId,
+              partnerCode: p.code ?? first.status?.code ?? null,
+              partnerLabel: p.label ?? first.status?.label ?? null,
+              partnerMoney: p.money ?? first.money ?? null,
+              partnerVipId: p.vipcallLeadId ?? first.lead_id ?? null,
+            };
           })
         );
       } else {
@@ -255,7 +270,12 @@ export default function LeadsPage() {
     try {
       const res = await fetch(`/api/v1/leads/${leadId}`);
       if (res.ok) {
-        setLeadDetail(await res.json());
+        const detail = await res.json();
+        const d = detail?.lead?.extra_data?.aroundhomeDelivery;
+        if (d?.ok && detail.lead && !detail.lead.partnerStatus) {
+          detail.lead = { ...detail.lead, partnerName: 'Aroundhome GmbH', partnerStatus: 'ÜBERMITTELT', partnerDeliveryId: d.externalId };
+        }
+        setLeadDetail(detail);
       } else {
         setLeadDetail(null);
         setSelectedLeadId(null);
@@ -457,6 +477,16 @@ export default function LeadsPage() {
       await fetchLeads();
     }
   };
+
+  /** Colour of the VIP Call result: green = accepted/paid, red = rejected/returned, amber = still open. */
+  const partnerTone = (code?: string | null) => {
+    const c = (code || '').toLowerCase();
+    if (['approved', 'accepted', 'paid', 'sold'].includes(c)) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+    if (['qc_rejected', 'rejected', 'storno', 'returned', 'qc_returned'].includes(c)) return 'bg-rose-50 text-rose-700 border-rose-200';
+    return 'bg-amber-50 text-amber-800 border-amber-200';
+  };
+  const partnerMoneyText = (m?: { amount?: number; currency?: string } | null) =>
+    m && Number(m.amount) > 0 ? ` · ${Number(m.amount).toFixed(2)} ${m.currency || 'EUR'}` : '';
 
   const statusBadges: Record<string, { label: string; bg: string; text: string }> = {
     NEW: { label: locale === 'tr' ? 'Yeni' : 'Neu', bg: 'bg-blue-50 border-blue-200', text: 'text-blue-700' },
@@ -765,15 +795,24 @@ export default function LeadsPage() {
 
                       {/* Partner Status Column */}
                       <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                        {lead.partnerStatus === 'SOLD' ? (
+                        {lead.partnerLabel || lead.partnerCode ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${partnerTone(lead.partnerCode)}`}
+                            title={lead.partnerVipId ? `VIP Call Lead-Nr. ${lead.partnerVipId}` : undefined}
+                          >
+                            <Send className="w-3 h-3" />
+                            Aroundhome: {lead.partnerLabel || lead.partnerCode}
+                            {partnerMoneyText(lead.partnerMoney)}
+                          </span>
+                        ) : lead.partnerStatus === 'SOLD' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Aroundhome: Abschluss ({lead.commissionEur || 180} €)
+                            Aroundhome: Abschluss{lead.commissionEur ? ` (${lead.commissionEur} €)` : ''}
                           </span>
                         ) : lead.partnerStatus === 'APPOINTMENT_SET' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                             <Clock className="w-3 h-3 text-blue-600" />
-                            Aroundhome: Termin (+45 €)
+                            Aroundhome: Termin{lead.commissionEur ? ` (+${lead.commissionEur} €)` : ''}
                           </span>
                         ) : lead.partnerStatus === 'ÜBERMITTELT' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
@@ -1023,9 +1062,9 @@ export default function LeadsPage() {
                           }`}
                         >
                           {leadDetail.lead.partnerStatus === 'SOLD'
-                            ? `Abschluss (+${leadDetail.lead.commissionEur || 180} €)`
+                            ? `Abschluss${leadDetail.lead.commissionEur ? ` (+${leadDetail.lead.commissionEur} €)` : ''}`
                             : leadDetail.lead.partnerStatus === 'APPOINTMENT_SET'
-                            ? `Termin (+${leadDetail.lead.commissionEur || 45} €)`
+                            ? `Termin${leadDetail.lead.commissionEur ? ` (+${leadDetail.lead.commissionEur} €)` : ''}`
                             : leadDetail.lead.partnerStatus === 'REJECTED'
                             ? 'Storno'
                             : 'Übermittelt'}
@@ -1048,6 +1087,42 @@ export default function LeadsPage() {
                           <span>Zustellungs-ID:</span>
                           <span className="font-mono text-cyan-300 text-[11px]">{leadDetail.lead.partnerDeliveryId}</span>
                         </div>
+                        {(() => {
+                          const d = (leadDetail.lead as any).extra_data?.aroundhomeDelivery || {};
+                          const p = d.partner || {};
+                          const first = d.response?.lead || {};
+                          const label = p.label ?? first.status?.label ?? p.code ?? first.status?.code;
+                          const vipId = p.vipcallLeadId ?? first.lead_id;
+                          const money = p.money ?? first.money;
+                          return (
+                            <>
+                              {vipId != null && (
+                                <div className="flex justify-between text-slate-300">
+                                  <span>VIP Call Lead-Nr.:</span>
+                                  <span className="font-mono text-white">{String(vipId)}</span>
+                                </div>
+                              )}
+                              {label && (
+                                <div className="flex justify-between text-slate-300">
+                                  <span>Status bei Aroundhome:</span>
+                                  <strong className="text-white">{label}</strong>
+                                </div>
+                              )}
+                              {money && Number(money.amount) > 0 && (
+                                <div className="flex justify-between text-slate-300">
+                                  <span>Vergütung:</span>
+                                  <strong className="text-emerald-300">{Number(money.amount).toFixed(2)} {money.currency || 'EUR'}</strong>
+                                </div>
+                              )}
+                              {p.updatedAt && (
+                                <div className="flex justify-between text-slate-400 text-[11px]">
+                                  <span>Letzte Rückmeldung:</span>
+                                  <span>{new Date(p.updatedAt).toLocaleString('de-DE')}</span>
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                         {leadDetail.lead.commissionEur ? (
                           <div className="flex justify-between text-emerald-400 font-semibold pt-1 border-t border-white/10">
                             <span>Vergütete Provision:</span>

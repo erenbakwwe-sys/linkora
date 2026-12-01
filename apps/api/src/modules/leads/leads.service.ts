@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CanDialResult, QcActionInput } from '@linkora/shared';
 import { memoryLeads, memoryProvenance, memoryEvents } from './ingestion.service.js';
+import { planLeadEdit } from './lead-edit.js';
 
 const ANSWER_LABELS: Record<string, string> = {
   pvInstallLocation: 'Wo möchten Sie die Photovoltaik installieren?',
@@ -184,6 +185,46 @@ export class LeadsService {
    * Full lead details: profile, answers, provenance, timeline and dial eligibility.
    * Only real records are returned – nothing is invented when data is missing.
    */
+  /** Manual editing of a lead ("Bearbeiten"); every change is written to lead_events. */
+  async updateLead(tenantId: string, leadId: string, body: any, actorId?: string) {
+    if (!isDatabaseConfigured()) throw new BadRequestException('Keine Datenbank konfiguriert.');
+    if (!/^[0-9a-f-]{36}$/i.test(leadId)) throw new NotFoundException('Lead nicht gefunden.');
+    const cur = await this.db.query(`SELECT * FROM leads WHERE id = $1 AND tenant_id = $2`, [leadId, tenantId]);
+    const current = cur.rows[0];
+    if (!current) throw new NotFoundException('Lead nicht gefunden.');
+
+    const plan = planLeadEdit(current, body);
+    if (Object.keys(plan.errors).length) {
+      throw new BadRequestException({ message: 'Bitte Eingaben prüfen.', errors: plan.errors });
+    }
+    if (!Object.keys(plan.changes).length) return { changed: false, lead: (await this.getLeadDetail(tenantId, leadId)).lead };
+
+    const sets: string[] = [];
+    const params: any[] = [leadId, tenantId];
+    for (const [column, value] of Object.entries(plan.columns)) {
+      params.push(value);
+      sets.push(`${column} = $${params.length}`);
+    }
+    if (Object.keys(plan.answers).length) {
+      params.push(JSON.stringify(plan.answers));
+      // merge answers into extra_data.hyperion; keys set to null are cleared
+      sets.push(
+        `extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb), '{hyperion}',
+           jsonb_strip_nulls(COALESCE(extra_data->'hyperion', '{}'::jsonb) || $${params.length}::jsonb))`,
+      );
+    }
+    sets.push('updated_at = NOW()');
+    await this.db.query(`UPDATE leads SET ${sets.join(', ')} WHERE id = $1 AND tenant_id = $2`, params);
+    await this.db
+      .query(
+        `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
+         VALUES ($1, $2, $3, 'LEAD_EDITED', 'USER', $4)`,
+        [randomUUID(), leadId, tenantId, JSON.stringify({ changes: plan.changes, actorId: actorId || null })],
+      )
+      .catch(() => undefined);
+    return { changed: true, changes: plan.changes, lead: (await this.getLeadDetail(tenantId, leadId)).lead };
+  }
+
   async getLeadDetail(tenantId: string, leadId: string) {
     let lead: any = null;
     let provenance: any[] = [];

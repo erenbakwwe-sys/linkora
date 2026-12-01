@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Param, Query, Headers, Req, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Headers, Req, BadRequestException, UseGuards } from '@nestjs/common';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { runAsTenant } from '../../common/services/request-context.js';
 import { ApiTags, ApiOperation, ApiHeader } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
@@ -37,6 +38,14 @@ export class LeadsController {
   async getLead(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
     const tId = tenantId || '11111111-1111-1111-1111-111111111111';
     return this.leadsService.getLeadDetail(tId, id);
+  }
+
+  @Patch(':id')
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
+  @ApiOperation({ summary: 'Edit a lead (contact data and questionnaire answers); changes are logged' })
+  async updateLead(@Param('id') id: string, @Body() body: any, @CurrentTenant() tenantId: string, @CurrentUser() user: any) {
+    return this.leadsService.updateLead(tenantId, id, body, user?.id);
   }
 
   @Get(':id/can-dial')

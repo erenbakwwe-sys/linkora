@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { HyperionCard, isTreppenliftLead } from '@/components/leads/HyperionCard';
+import { LeadEditForm } from '@/components/leads/LeadEditForm';
 import { useI18n } from '@/context/I18nContext';
 import {
   Search,
@@ -177,6 +178,7 @@ export default function LeadsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [leadDetail, setLeadDetail] = useState<LeadDetailData | null>(null);
+  const [editingLead, setEditingLead] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
 
   // QC modal state
@@ -267,6 +269,7 @@ export default function LeadsPage() {
 
   const openDrawer = async (leadId: string) => {
     setSelectedLeadId(leadId);
+    setEditingLead(false);
     setDetailLoading(true);
 
     try {
@@ -915,10 +918,36 @@ export default function LeadsPage() {
                     </div>
                   </div>
 
+                  {editingLead && (
+                    <LeadEditForm
+                      lead={leadDetail.lead}
+                      showTreppenlift={isTreppenliftLead(leadDetail.lead)}
+                      alreadyDelivered={Boolean((leadDetail.lead as any).extra_data?.aroundhomeDelivery?.ok)}
+                      onCancel={() => setEditingLead(false)}
+                      onSaved={async (message) => {
+                        setEditingLead(false);
+                        setPartnerToast({ type: 'success', message });
+                        setTimeout(() => setPartnerToast(null), 4000);
+                        await openDrawer(String(leadDetail.lead.id));
+                        await fetchLeads();
+                      }}
+                    />
+                  )}
+
                   {/* Customer Contact Block */}
                   <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-2">
-                    <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Kontaktdaten
+                    <div className="flex items-center justify-between">
+                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Kontaktdaten</div>
+                      {!editingLead && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingLead(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Bearbeiten
+                        </button>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="flex items-center gap-2">

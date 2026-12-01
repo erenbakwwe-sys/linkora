@@ -69,11 +69,12 @@ export class ConnectorsService {
     const timestamp = new Date().toISOString();
     const signature = ConnectorsService.signPayload(payload, buyer.signingSecret, timestamp);
     const deliveryId = `dlv-de-${randomUUID()}`;
-    const endpoint = buyer.postEndpoint || 'https://api.aroundhome.de/v1/leads';
+    const endpoint = buyer.postEndpoint || '';
 
-    let statusCode = 200;
-    let statusText: 'DELIVERED' | 'FAILED' = 'DELIVERED';
-    let partnerResponse: any = null;
+    // Without a real endpoint nothing is delivered (no simulated success).
+    let statusCode = 0;
+    let statusText: 'DELIVERED' | 'FAILED' = 'FAILED';
+    let partnerResponse: any = { error: 'Kein Endpunkt beim Käufer konfiguriert' };
 
     // Real HTTP POST to partner endpoint if configured with HTTP/HTTPS
     if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
@@ -133,7 +134,10 @@ export class ConnectorsService {
       deliveryId,
       recipient: buyer.name,
       statusCode,
-      message: `Lead erfolgreich via connector-de an '${buyer.name}' zugestellt (Status: ${statusCode}).`,
+      message:
+        statusCode >= 200 && statusCode < 300
+          ? `Lead via connector-de an '${buyer.name}' zugestellt (Status: ${statusCode}).`
+          : `Zustellung an '${buyer.name}' fehlgeschlagen (Status: ${statusCode || 'kein Endpunkt / nicht erreichbar'}).`,
       timestamp,
     };
   }
@@ -175,7 +179,7 @@ export class ConnectorsService {
     const log: WebhookDeliveryLog = {
       id: deliveryId,
       buyerId: center.id,
-      endpoint: center.endpoint || 'https://mock-callcenter-izmir.tr/api/v1/ingest',
+      endpoint: center.endpoint || '',
       eventType: 'campaign.batch.v1',
       payload: campaignBatch,
       signature,
@@ -207,17 +211,30 @@ export class ConnectorsService {
     return this.deadLetterQueue;
   }
 
-  public replayWebhook(deliveryId: string): WebhookDeliveryLog {
+  public async replayWebhook(deliveryId: string): Promise<WebhookDeliveryLog> {
     const log = this.webhookLogs.find((l) => l.id === deliveryId);
     if (!log) {
       throw new Error(`Webhook delivery ${deliveryId} nicht gefunden.`);
     }
 
+    // Replay is only possible for deliveries to a real HTTP endpoint; the result is the real answer.
+    if (!/^https?:\/\//.test(log.endpoint || '')) {
+      throw new Error('Erneut senden nicht möglich: kein HTTP-Endpunkt hinterlegt.');
+    }
     log.attempts += 1;
     log.lastAttemptAt = new Date().toISOString();
-    log.status = 'DELIVERED';
-    log.statusCode = 200;
-
+    try {
+      const res = await fetch(log.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Signature': log.signature, 'X-Timestamp': log.timestamp },
+        body: JSON.stringify((log.payload as any)?.outbound ?? log.payload),
+      });
+      log.statusCode = res.status;
+      log.status = res.ok ? 'DELIVERED' : 'FAILED';
+    } catch {
+      log.statusCode = 0;
+      log.status = 'FAILED';
+    }
     return log;
   }
 }

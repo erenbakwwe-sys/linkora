@@ -14,7 +14,6 @@ import {
   CallQcOutputSchema,
   TrAssistOutputSchema,
 } from '../security/prompt-defense.js';
-import { MockLlmProvider } from './mock-llm.provider.js';
 
 export interface GeminiConfig {
   apiKey?: string;
@@ -27,18 +26,16 @@ export class GeminiProvider implements LlmProvider {
   public readonly name = 'Google Gemini 2.0 Flash';
   private readonly apiKey: string;
   private readonly modelName: string;
-  private readonly fallbackMock: MockLlmProvider;
 
   constructor(config?: GeminiConfig) {
     this.apiKey = config?.apiKey || process.env.GEMINI_API_KEY || '';
     this.modelName = config?.modelName || 'gemini-2.0-flash';
-    this.fallbackMock = new MockLlmProvider();
   }
 
   public async scoreLead(leadData: Record<string, any>, promptVersion = 'v1.0'): Promise<LeadScoreResult> {
     if (!this.apiKey) {
-      // Graceful fallback to sandbox mock if no API key is provided
-      return this.fallbackMock.scoreLead(leadData, promptVersion);
+      // No silent mock: the scoring engine falls back to its labelled rule-based scorer
+      throw new Error('GEMINI_API_KEY ist nicht gesetzt');
     }
 
     const { maskedData } = PiiMasker.mask(leadData);
@@ -84,7 +81,7 @@ Return strictly JSON matching:
     promptVersion = 'v1.0'
   ): Promise<ConversationAnalysisResult> {
     if (!this.apiKey) {
-      return this.fallbackMock.analyzeConversation(turns, promptVersion);
+      throw new Error('KI-Gesprächsanalyse nicht verfügbar: GEMINI_API_KEY ist nicht gesetzt');
     }
 
     const transcriptText = turns.map((t) => `[${t.speaker}] ${t.text}`).join('\n');
@@ -120,7 +117,7 @@ Check specifically if:
 
   public async generateTrBrief(leadData: Record<string, any>, promptVersion = 'v1.0'): Promise<TrAssistBrief> {
     if (!this.apiKey) {
-      return this.fallbackMock.generateTrBrief(leadData, promptVersion);
+      throw new Error('KI-Gesprächsleitfaden nicht verfügbar: GEMINI_API_KEY ist nicht gesetzt');
     }
 
     const { maskedData } = PiiMasker.mask(leadData);
@@ -147,7 +144,7 @@ ${untrustedBlock}`;
   }
 
   public async healthCheck(): Promise<{ ok: boolean; latencyMs: number }> {
-    if (!this.apiKey) return { ok: true, latencyMs: 1 };
+    if (!this.apiKey) return { ok: false, latencyMs: 0 };
     const start = Date.now();
     try {
       await this.callGeminiApi('Respond with {"ping": "pong"}');

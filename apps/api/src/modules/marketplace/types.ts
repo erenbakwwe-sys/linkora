@@ -39,8 +39,8 @@ export interface AnonymousPingPayload {
   scoreBand: 'A' | 'B' | 'C' | 'D';
   score0100: number;
   hasConsentProof: boolean;
-  isHomeowner: boolean;
-  electricityBillRange: string;
+  isHomeowner?: boolean;
+  electricityBillRange?: string;
 }
 
 export interface PingResponse {

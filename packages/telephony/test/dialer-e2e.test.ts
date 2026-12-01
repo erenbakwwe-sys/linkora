@@ -90,8 +90,9 @@ describe('Phase 2: End-to-End Mock Campaign & Dialer Session Tests', () => {
       expect(callSession).toBeDefined();
       expect(callSession.callId).toBeDefined();
       expect(callSession.status).toBe('ON_CALL');
-      expect(callSession.mos).toBeGreaterThanOrEqual(4.0); // High voice quality
-      expect(callSession.jitterMs).toBeLessThan(30);
+      // The SIP softphone reports no line quality to Linkora: no invented MOS / jitter values
+      expect(callSession.mos).toBeNull();
+      expect(callSession.jitterMs).toBeNull();
 
       // Verify agent state is ON_CALL
       const agents = agentStateService.getActiveAgents(tenantId);

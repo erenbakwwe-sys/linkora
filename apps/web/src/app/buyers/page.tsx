@@ -125,45 +125,6 @@ export default function BuyersPage() {
     }
   };
 
-  const handleSimulateCallback = async (buyer: Buyer, status: 'SOLD' | 'REJECTED') => {
-    try {
-      setActionLoading(`cb-${buyer.id}-${status}`);
-      const res = await fetch('/api/marketplace/callbacks/partner', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          leadId: `lead-${Date.now()}`,
-          partnerLeadId: `AH-${Math.floor(100000 + Math.random() * 900000)}`,
-          partnerName: buyer.name,
-          status,
-          reason:
-            status === 'SOLD'
-              ? 'Kunde hat PV-Anlage erfolgreich gekauft. Abschluss bestätigt.'
-              : 'Kunde ist Mieter, kein Eigentümer (Reklamation).',
-          commissionEur: status === 'SOLD' ? 180.0 : 0,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setActionToast({
-          type: 'success',
-          message:
-            status === 'SOLD'
-              ? `Partner meldet: VERKAUF BESTÄTIGT (+180 € Provision verbucht)!`
-              : `Partner meldet: REKLAMATION / STORNO erfasst.`,
-        });
-      } else {
-        setActionToast({ type: 'error', message: 'Callback-Verarbeitung fehlgeschlagen' });
-      }
-    } catch (err: any) {
-      setActionToast({ type: 'error', message: err?.message || 'Fehler beim Callback' });
-    } finally {
-      setActionLoading(null);
-      setTimeout(() => setActionToast(null), 5000);
-    }
-  };
-
   return (
     <AppShell>
       <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -368,32 +329,6 @@ Content-Type: application/json
                     </div>
                   </div>
 
-                  {/* Action Buttons */}
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span />
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => handleSimulateCallback(buyer, 'SOLD')}
-                        disabled={actionLoading === `cb-${buyer.id}-SOLD`}
-                        className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-bold transition disabled:opacity-50"
-                        title="Simuliert eine positive Verkaufsmeldung des Partners"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Abschluss simulieren (+180 €)</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleSimulateCallback(buyer, 'REJECTED')}
-                        disabled={actionLoading === `cb-${buyer.id}-REJECTED`}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-1.5 rounded-lg font-semibold transition disabled:opacity-50"
-                        title="Simuliert eine Storno/Reklamations-Rückmeldung"
-                      >
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                        <span>Storno</span>
-                      </button>
-                    </div>
-                  </div>
                 </div>
               );
             })

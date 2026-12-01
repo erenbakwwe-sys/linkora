@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { AlertTriangle, X } from 'lucide-react';
@@ -8,13 +9,14 @@ import { AlertTriangle, X } from 'lucide-react';
 export const LowBalanceBanner: React.FC = () => {
   const { user, tenant, isBannerDismissed, dismissBanner } = useAuth();
   const { t } = useI18n();
+  const router = useRouter();
 
   const isAgent = user?.mode === 'AGENT' || user?.role === 'Agent' || user?.role === 'AGENT';
   if (isAgent || isBannerDismissed || !tenant?.lowBalanceWarning) {
     return null;
   }
 
-  const balanceFormatted = (tenant.walletBalance || 10.0).toFixed(2);
+  const balanceFormatted = Number(tenant.walletBalance ?? 0).toFixed(2);
 
   return (
     <div className="fixed top-16 md:top-auto md:bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-xl w-full px-3 sm:px-4 select-none animate-in fade-in slide-in-from-top-4 md:slide-in-from-bottom-4 duration-500">
@@ -28,7 +30,7 @@ export const LowBalanceBanner: React.FC = () => {
 
         <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
           <button
-            onClick={() => alert('Guthaben aufladen (Phase 4 / 5)')}
+            onClick={() => router.push('/balance-costs')}
             className="bg-white hover:bg-slate-50 text-rose-700 font-bold text-xs px-3.5 py-1.5 rounded-xl shadow-xs transition cursor-pointer"
           >
             {t('common.top_up')}

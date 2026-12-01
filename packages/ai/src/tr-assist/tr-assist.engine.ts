@@ -26,24 +26,25 @@ export class TrAssistEngine {
     return this.provider.generateTrBrief(leadData, promptVersion);
   }
 
+  /**
+   * Rule-based call order built only from facts in the lead (owner status, stated budget,
+   * reachability). Texts are derived from those facts – nothing is invented.
+   */
   public async prioritizeCallList(leads: Array<Record<string, any>>): Promise<PrioritizedTrLead[]> {
     const list: PrioritizedTrLead[] = [];
 
     for (const lead of leads) {
-      const isOwner =
-        lead.is_homeowner === true ||
-        lead.isHomeowner === true ||
-        lead.owner === 'OWNER' ||
-        String(lead.ownership || '').toLowerCase().includes('eigentüm');
+      const ownerFlag =
+        lead.is_homeowner ?? lead.isHomeowner ??
+        (lead.owner === 'OWNER' || String(lead.ownership || '').toLowerCase().includes('eigentüm') ? true : undefined);
+      const owner: boolean | undefined = typeof ownerFlag === 'boolean' ? ownerFlag : undefined;
+      const billRaw = lead.electricity_bill ?? lead.electricityBill;
+      const bill = billRaw !== undefined && billRaw !== null && billRaw !== '' ? Number(billRaw) : undefined;
 
-      const bill = Number(lead.electricity_bill || lead.electricityBill || 100);
       let priorityScore = 50;
-
-      if (isOwner) priorityScore += 35;
-      else priorityScore -= 20;
-
-      if (bill >= 140) priorityScore += 15;
-
+      if (owner === true) priorityScore += 35;
+      if (owner === false) priorityScore -= 30;
+      if (bill !== undefined && bill >= 140) priorityScore += 15;
       priorityScore = Math.max(10, Math.min(98, priorityScore));
 
       let scoreBand: 'A' | 'B' | 'C' | 'D' = 'D';
@@ -51,29 +52,30 @@ export class TrAssistEngine {
       else if (priorityScore >= 60) scoreBand = 'B';
       else if (priorityScore >= 40) scoreBand = 'C';
 
-      const isFlaggedUnqualified = priorityScore < 40 || !isOwner;
+      const product = lead.project_name || lead.projectName || '';
+      const ownerText =
+        owner === true ? 'Ev sahibi (müşteri beyanı).' : owner === false ? 'Kiracı – ev sahibi onayı gerekli.' : 'Mülk durumu bilinmiyor – görüşmede sorulmalı.';
+      const reach = lead.besteErreichbarkeit || lead.bestCallingWindow || '';
+      const isFlaggedUnqualified = owner === false;
 
       list.push({
         leadId: lead.id,
         customerName: `${lead.first_name || lead.firstName || ''} ${lead.last_name || lead.lastName || ''}`.trim(),
         phone: lead.phone_e164 || lead.phone || '',
-        city: lead.city || 'Deutschland',
-        product: lead.project_name || lead.projectName || 'Photovoltaik',
+        city: lead.city || '',
+        product,
         priorityScore,
         scoreBand,
-        bestCallingWindow: priorityScore >= 80 ? '10:00 - 12:30 & 15:00 - 18:00' : '17:00 - 19:30',
-        briefTr: isOwner
-          ? 'Ev sahibi, yüksek tüketim. Güneş enerjisi teşviki ilgisi yüksek. Hemen aranmalı.'
-          : 'Kiracı şüphesi var. Ev sahibi izni teyit edilmeden uzun süre harcanmamalı.',
-        openingHookDe: `Guten Tag ${lead.last_name ? 'Herr/Frau ' + lead.last_name : ''}, Sie hatten sich zur staatlichen Förderung für Ihr Eigenheim in ${lead.city || 'Ihrer Region'} eingetragen...`,
-        riskWarningTr: isFlaggedUnqualified
-          ? 'UYARI: Düşük öncelikli aday. Çağrı dakikası harcamadan önce mülk sahipliğini teyit edin.'
-          : undefined,
+        bestCallingWindow: reach || '—',
+        briefTr: [product && `Talep: ${product}.`, ownerText, bill !== undefined && `Elektrik faturası: ${bill} €/ay.`]
+          .filter(Boolean)
+          .join(' '),
+        openingHookDe: `Guten Tag${lead.last_name || lead.lastName ? ' Herr/Frau ' + (lead.last_name || lead.lastName) : ''}, Sie hatten sich${product ? ` wegen ${product}` : ''} bei uns gemeldet …`,
+        riskWarningTr: isFlaggedUnqualified ? 'UYARI: Müşteri kiracı – ev sahibi onayı olmadan randevu verilmemeli.' : undefined,
         isFlaggedUnqualified,
       });
     }
 
-    // Sort priority descending (high score first)
     list.sort((a, b) => b.priorityScore - a.priorityScore);
     return list;
   }

@@ -67,7 +67,7 @@ export default function CallScreenPage() {
   // Left Dial Card State
   const [activeTab, setActiveTab] = useState<'MANUELL' | 'SON48' | 'SCHWEBEND'>('MANUELL');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [balance, setBalance] = useState('10,00 €');
+  const [balance, setBalance] = useState('—');
   const [campaign, setCampaign] = useState('');
   const [isDialing, setIsDialing] = useState(false);
   const [isOnCall, setIsOnCall] = useState(false);
@@ -107,7 +107,19 @@ export default function CallScreenPage() {
 
   // Toast State
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [showLowBalanceBanner, setShowLowBalanceBanner] = useState(true);
+  const [showLowBalanceBanner, setShowLowBalanceBanner] = useState(false);
+  const [lowBalanceText, setLowBalanceText] = useState('');
+  useEffect(() => {
+    fetch('/api/finances/balance')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => {
+        if (!b) return;
+        setBalance(`${Number(b.balanceEur ?? 0).toFixed(2).replace('.', ',')} €`);
+        setShowLowBalanceBanner(Boolean(b.isLowBalance));
+        setLowBalanceText(b.warningMessage || '');
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Audio test tone generator
   const playAudioTestTone = () => {
@@ -995,7 +1007,7 @@ export default function CallScreenPage() {
       {showLowBalanceBanner && (
         <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-rose-600 text-white text-xs font-bold shadow-2xl flex items-center gap-3 animate-fade-in-up">
           <AlertTriangle className="w-4 h-4 text-white" />
-          <span>Guthaben niedrig: 10.00 € — vor Anrufabbruch aufladen.</span>
+          <span>{lowBalanceText}</span>
           <button
             onClick={() => router.push('/balance-costs')}
             className="px-3 py-1 rounded-full bg-white text-rose-600 hover:bg-rose-50 text-[11px] font-extrabold shadow-xs transition"

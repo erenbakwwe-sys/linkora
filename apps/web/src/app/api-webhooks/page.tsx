@@ -21,7 +21,6 @@ import {
   RefreshCw,
   Sparkles,
   Building2,
-  DollarSign,
   X,
 } from 'lucide-react';
 
@@ -91,8 +90,15 @@ export default function ApiWebhooksPage() {
         method: 'POST',
       });
       const updated = await res.json();
+      if (!res.ok) {
+        showNotification('error', updated?.message || 'Erneut senden nicht möglich.');
+        return;
+      }
       setDeliveries((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
-      showNotification('success', `Webhook ${id} erfolgreich erneut übertragen (Status: 200 OK).`);
+      showNotification(
+        updated.status === 'DELIVERED' ? 'success' : 'error',
+        `Webhook ${id}: ${updated.status === 'DELIVERED' ? 'zugestellt' : 'fehlgeschlagen'} (Status: ${updated.statusCode || '—'}).`,
+      );
     } catch (err: any) {
       showNotification('error', `Fehler beim erneuten Senden: ${err.message || 'Unbekannt'}`);
     }
@@ -101,37 +107,6 @@ export default function ApiWebhooksPage() {
   const showNotification = (type: 'success' | 'error', message: string) => {
     setNotification({ type, message });
     setTimeout(() => setNotification(null), 4000);
-  };
-
-  // Quick simulation trigger for testing
-  const handleSimulateInboundCallback = async (status: 'SOLD' | 'APPOINTMENT_SET' | 'REJECTED') => {
-    try {
-      const payload = {
-        partner: 'Aroundhome GmbH',
-        externalLeadId: `AH-TEST-${Math.floor(1000 + Math.random() * 9000)}`,
-        status,
-        commissionEur: status === 'SOLD' ? 180 : status === 'APPOINTMENT_SET' ? 45 : 0,
-        rejectionReason: status === 'REJECTED' ? 'Kein Interesse am Angebot' : undefined,
-        notes: `Automatischer Test-Callback: ${status} vom Arbeitgeber übermittelt`,
-        timestamp: new Date().toISOString(),
-      };
-
-      const res = await fetch('/api/marketplace/callbacks/aroundhome', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        showNotification(
-          'success',
-          `Inbound Status-Callback '${status}' erfolgreich verbucht! (${payload.commissionEur} € Provision)`
-        );
-        fetchWebhookLogs();
-      }
-    } catch (err: any) {
-      showNotification('error', 'Fehler beim Callback-Test');
-    }
   };
 
   const callbackUrl = `${origin}/api/marketplace/callbacks/partner`;
@@ -242,30 +217,6 @@ export default function ApiWebhooksPage() {
                 </button>
               </div>
 
-              {/* Simulation Quick Buttons */}
-              <div className="flex items-center gap-1.5 pt-1">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Test-Simulatoren:</span>
-                <button
-                  onClick={() => handleSimulateInboundCallback('SOLD')}
-                  className="px-2 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/30 rounded-md text-[10px] font-bold transition flex items-center gap-1"
-                >
-                  <DollarSign className="w-3 h-3" />
-                  Abschluss (+180 €)
-                </button>
-                <button
-                  onClick={() => handleSimulateInboundCallback('APPOINTMENT_SET')}
-                  className="px-2 py-1 bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-500/30 rounded-md text-[10px] font-bold transition flex items-center gap-1"
-                >
-                  <Clock className="w-3 h-3" />
-                  Termin (+45 €)
-                </button>
-                <button
-                  onClick={() => handleSimulateInboundCallback('REJECTED')}
-                  className="px-2 py-1 bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 rounded-md text-[10px] font-bold transition"
-                >
-                  Storno
-                </button>
-              </div>
             </div>
           </div>
         </div>

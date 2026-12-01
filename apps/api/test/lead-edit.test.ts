@@ -64,4 +64,28 @@ describe('Lead bearbeiten (planLeadEdit)', () => {
     };
     expect(buildVipCallPayload(lead).payload!.answers.wann_wird_der_lift_benoetigt).toBe('Später als 12 Monate');
   });
+
+  it('stores the user weight in kg and validates it', () => {
+    expect(planLeadEdit(current, { answers: { nutzergewicht: '85,4' } }).answers).toEqual({ nutzergewicht: 85 });
+    expect(planLeadEdit(current, { answers: { nutzergewicht: 'schwer' } }).errors['answers.nutzergewicht']).toBeDefined();
+    expect(planLeadEdit(current, { answers: { nutzergewicht: '500' } }).errors['answers.nutzergewicht']).toBeDefined();
+  });
+
+  it('the weight reaches VIP Call in the note', () => {
+    const lead: any = {
+      id: '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543',
+      project_slug: 'treppenlift',
+      first_name: 'Peter',
+      last_name: 'Wostry',
+      phone_e164: '+491723536987',
+      street: 'Arthur-Thiermann-Str.',
+      house_number: '34',
+      postal_code: '01796',
+      city: 'Pirna',
+      consent_verified: true,
+      extra_data: { hyperion: { nutzergewicht: 92 } },
+    };
+    expect(buildVipCallPayload(lead).payload!.customer.note).toContain('Nutzergewicht: 92 kg');
+  });
 });
+

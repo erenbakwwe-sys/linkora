@@ -39,6 +39,9 @@ const TB_ZEIT: Record<string, string> = {
   SOFORT: 'Sofort',
   M1_3: '1 bis 3 Monate',
   M3_6: '4 bis 6 Monate',
+  // only set by manual editing ("Bearbeiten") once the customer has been asked
+  M7_12: '7 bis 12 Monate',
+  M12_PLUS: 'Später als 12 Monate',
 };
 const TB_ZEIT_NOTE: Record<string, string> = { SPAETER: 'Zeitrahmen: später', UNKLAR: 'Zeitrahmen: unklar' };
 const TB_TREPPE: Record<string, string> = {

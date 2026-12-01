@@ -18,6 +18,27 @@ import {
 
 export const AROUNDHOME_BUYER_ID = 'buyer-aroundhome';
 
+/** VIP Call status code -> our lead status (unknown codes leave the status unchanged). */
+export function vipCallToLeadStatus(code: string | null | undefined): string | null {
+  switch ((code || '').toLowerCase()) {
+    case 'approved':
+    case 'accepted':
+      return 'CONFIRMED';
+    case 'paid':
+    case 'sold':
+      return 'SOLD';
+    case 'qc_rejected':
+    case 'rejected':
+    case 'storno':
+      return 'STORNO';
+    case 'returned':
+    case 'qc_returned':
+      return 'RETURNED';
+    default:
+      return null;
+  }
+}
+
 @Injectable()
 export class MarketplaceService {
   private readonly logger = new Logger(MarketplaceService.name);
@@ -833,22 +854,47 @@ export class MarketplaceService {
       `[VIPCALL WEBHOOK] Event: ${eventType} | Lead: ${leadId} (${externalId}) | Status: ${newStatus || 'N/A'}`
     );
 
-    // Update lead in DB if external_id or lead_id matches
-    if (externalId || leadId) {
-      try {
-        await this.db.query(
-          `UPDATE leads 
-           SET status = CASE 
-             WHEN $1 IN ('approved', 'paid') THEN 'CONFIRMED'
-             WHEN $1 IN ('qc_rejected', 'storno', 'rejected') THEN 'REJECTED'
-             WHEN $1 = 'qc_returned' THEN 'IN_REVIEW'
-             ELSE status END,
+    // Our external_id is "LNK-<lead uuid>"; VIP Call's own numeric lead_id is stored at delivery time.
+    const ownId = typeof externalId === 'string' && externalId.startsWith('LNK-') ? externalId.slice(4) : null;
+    if (ownId || leadId) {
+      const code = typeof newStatus === 'string' ? newStatus : null;
+      const partner = {
+        ...(code ? { code } : {}),
+        ...(leadData.status?.label ? { label: leadData.status.label } : {}),
+        ...(Object.keys(money).length ? { money } : {}),
+        ...(leadId ? { vipcallLeadId: leadId } : {}),
+        event: eventType,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextLeadStatus = vipCallToLeadStatus(code);
+      const res = await this.db.query(
+        `UPDATE leads
+         SET extra_data = jsonb_set(
+               COALESCE(extra_data, '{}'::jsonb),
+               '{aroundhomeDelivery}',
+               COALESCE(extra_data->'aroundhomeDelivery', '{}'::jsonb)
+                 || jsonb_build_object('partner', COALESCE(extra_data->'aroundhomeDelivery'->'partner', '{}'::jsonb) || $1::jsonb)
+                 || jsonb_build_object('history',
+                      (COALESCE(extra_data->'aroundhomeDelivery'->'history', '[]'::jsonb) || jsonb_build_array($1::jsonb)))
+             ),
+             status = COALESCE($2::text, status),
              updated_at = NOW()
-           WHERE id::text = $2 OR extra_data->>'external_id' = $2 OR extra_data->>'gitasisRecordId' = $2`,
-          [newStatus || 'unknown', externalId || String(leadId)]
-        );
-      } catch {
-        // Fallback
+         WHERE ($3::text IS NOT NULL AND id::text = $3)
+            OR ($4::text IS NOT NULL AND extra_data->'aroundhomeDelivery'->'partner'->>'vipcallLeadId' = $4)
+         RETURNING id, tenant_id`,
+        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null],
+      );
+      for (const row of res.rows) {
+        await this.db
+          .query(
+            `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
+             VALUES ($1, $2, $3, 'AROUNDHOME_STATUS', 'SYSTEM', $4)`,
+            [randomUUID(), row.id, row.tenant_id, JSON.stringify(partner)],
+          )
+          .catch(() => undefined);
+      }
+      if (res.rows.length === 0) {
+        this.logger.warn(`[VIPCALL WEBHOOK] No lead found for ${externalId || leadId}`);
       }
     }
 

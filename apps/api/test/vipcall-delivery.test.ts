@@ -1,5 +1,7 @@
 import { answerKey, buildVipCallPayload, vipCallGebaeudetyp } from '../src/modules/marketplace/vipcall.payload.js';
 import { VipCallDeliveryService } from '../src/modules/marketplace/vipcall-delivery.service.js';
+import { createHmac } from 'node:crypto';
+import { MarketplaceService, vipCallToLeadStatus } from '../src/modules/marketplace/marketplace.service.js';
 
 const leadRow = () => ({
   id: '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543',
@@ -121,5 +123,61 @@ describe('VipCallDeliveryService', () => {
     expect(init.headers.Authorization).toBe('Bearer lk_test_dummy');
     expect(JSON.parse(init.body).product).toBe('tb');
     expect(stored[0]).toMatchObject({ ok: true, externalId: `LNK-${id}` });
+  });
+});
+
+describe('VIP Call status webhook', () => {
+  const secret = 'whsec_test_only';
+  const sign = (body: string) => {
+    const t = Math.floor(Date.now() / 1000);
+    const v1 = createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
+    return `t=${t},v1=${v1}`;
+  };
+  let updates: any[][] = [];
+  const db = {
+    query: jest.fn(async (sql: string, params: any[] = []) => {
+      if (sql.trim().startsWith('UPDATE leads')) {
+        updates.push(params);
+        return { rows: [{ id: params[2], tenant_id: 't1' }] };
+      }
+      return { rows: [] };
+    }),
+  } as any;
+  const connectors = { recordCallbackLog: () => ({ id: 'log-1' }) } as any;
+  const svc = new MarketplaceService(db, {} as any, {} as any, connectors, {} as any);
+
+  beforeEach(() => {
+    updates = [];
+    process.env.VIPCALL_WEBHOOK_SECRET = secret;
+  });
+  afterEach(() => delete process.env.VIPCALL_WEBHOOK_SECRET);
+
+  it('finds our lead from the LNK- external id and stores VIP Call status and money', async () => {
+    const leadId = '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543';
+    const body = JSON.stringify({
+      event: 'lead.status_changed',
+      data: { lead: { lead_id: 13683, external_id: `LNK-${leadId}`, status: { code: 'paid', label: 'Bezahlt' }, money: { amount: 45, currency: 'EUR', state: 'paid' } } },
+    });
+    const r = await svc.processVipCallWebhook(JSON.parse(body), sign(body), body, 'd-1');
+    expect(r.ok).toBe(true);
+    expect(updates).toHaveLength(1);
+    const [partnerJson, nextStatus, ownId, vipId] = updates[0];
+    expect(ownId).toBe(leadId);
+    expect(vipId).toBe('13683');
+    expect(nextStatus).toBe('SOLD');
+    expect(JSON.parse(partnerJson)).toMatchObject({ code: 'paid', label: 'Bezahlt', money: { amount: 45 }, vipcallLeadId: 13683 });
+  });
+
+  it('rejects unsigned status events', async () => {
+    const body = JSON.stringify({ event: 'lead.status_changed', external_id: 'LNK-x', status: 'paid' });
+    await expect(svc.processVipCallWebhook(JSON.parse(body), undefined, body)).rejects.toThrow();
+    expect(updates).toHaveLength(0);
+  });
+
+  it('maps VIP Call codes to lead statuses (unknown codes change nothing)', () => {
+    expect(vipCallToLeadStatus('approved')).toBe('CONFIRMED');
+    expect(vipCallToLeadStatus('qc_rejected')).toBe('STORNO');
+    expect(vipCallToLeadStatus('returned')).toBe('RETURNED');
+    expect(vipCallToLeadStatus('qc_pending')).toBeNull();
   });
 });

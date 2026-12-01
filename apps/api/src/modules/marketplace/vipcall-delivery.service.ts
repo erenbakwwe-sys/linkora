@@ -101,12 +101,25 @@ export class VipCallDeliveryService {
       message = `VIP Call nicht erreichbar: ${err?.name === 'AbortError' ? 'Zeitüberschreitung' : err?.message || err}`;
     }
 
+    const vipLead = typeof response === 'object' && response ? response.lead || null : null;
     const delivery = {
       ok,
       httpStatus,
       externalId: payload.external_id,
       sentAt: new Date().toISOString(),
       response: typeof response === 'object' ? response : String(response ?? ''),
+      // VIP Call's own lead number and first status – later updated by the status webhook
+      ...(ok && vipLead
+        ? {
+            partner: {
+              vipcallLeadId: vipLead.lead_id ?? response.lead_id ?? null,
+              code: vipLead.status?.code ?? null,
+              label: vipLead.status?.label ?? null,
+              money: vipLead.money ?? null,
+              updatedAt: new Date().toISOString(),
+            },
+          }
+        : {}),
     };
     await this.db.query(
       `UPDATE leads

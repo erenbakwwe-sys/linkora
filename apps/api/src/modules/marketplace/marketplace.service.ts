@@ -319,7 +319,7 @@ export class MarketplaceService {
       receivedStatus: rawStatus,
       linkoraStatus: normalizedStatus,
       reason: body.reason || 'Status erfolgreich via Partner-Webhook aktualisiert.',
-      commissionCreditedEur: normalizedStatus === 'CONFIRMED' ? (body.commissionEur || 150.0) : 0,
+      commissionCreditedEur: normalizedStatus === 'CONFIRMED' ? Number(body.commissionEur) || 0 : 0,
       callbackLogId: log.id,
       timestamp: new Date().toISOString(),
     };
@@ -993,20 +993,33 @@ export class MarketplaceService {
     pingPayload: AnonymousPingPayload;
     waterfallSteps: Array<{ buyerId: string; buyerName: string; action: string; outcome: string }>;
   }> {
-    const projectName = params.leadData.project_name || params.leadData.projectName || 'Photovoltaik';
-    const postalCode = params.leadData.postal_code || params.leadData.postalCode || '80331';
+    const d = params.leadData || {};
+    const projectName = d.project_name || d.projectName;
+    const postalCode = d.postal_code || d.postalCode;
+    // Never fill in customer data or consent: a lead with gaps is not offered to buyers.
+    const missing = [
+      !projectName && 'Projekt',
+      !postalCode && 'PLZ',
+      !d.city && 'Ort',
+      !d.first_name && 'Vorname',
+      !d.last_name && 'Nachname',
+      !d.phone_e164 && 'Telefon',
+      !d.consent?.optInTimestamp && 'Einwilligungsnachweis',
+    ].filter(Boolean);
+    if (missing.length) {
+      throw new BadRequestException(`Lead unvollständig – nicht angeboten (fehlt: ${missing.join(', ')})`);
+    }
 
     // 1. Generate Anonymous Ping Payload (Strictly ZERO PII)
     const pingPayload: AnonymousPingPayload = {
       pingId: `ping-${randomUUID()}`,
       projectType: projectName,
       postalCodePrefix: postalCode.slice(0, 2),
-      region: params.leadData.city || 'München',
+      region: d.city,
       scoreBand: params.scoreBand,
       score0100: params.score0100,
       hasConsentProof: true,
-      isHomeowner: params.leadData.is_homeowner ?? true,
-      electricityBillRange: '> 140 €/Monat',
+      ...(typeof d.is_homeowner === 'boolean' ? { isHomeowner: d.is_homeowner } : {}),
     };
 
     // 2. Find eligible buyers
@@ -1039,24 +1052,28 @@ export class MarketplaceService {
       const postPayload: FullPostPayload = {
         postId: `post-${randomUUID()}`,
         leadId: params.leadId,
-        firstName: params.leadData.first_name || 'Maximilian',
-        lastName: params.leadData.last_name || 'Weber',
-        phoneE164: params.leadData.phone_e164 || '+491714567890',
-        email: params.leadData.email || 'm.weber@beispiel-solar.de',
-        street: params.leadData.street || 'Sendlinger Str. 14',
-        city: params.leadData.city || 'München',
+        firstName: d.first_name,
+        lastName: d.last_name,
+        phoneE164: d.phone_e164,
+        email: d.email || '',
+        street: [d.street, d.house_number].filter(Boolean).join(' '),
+        city: d.city,
         postalCode,
         projectType: projectName,
-        answers: params.leadData.answers || {},
+        answers: d.answers || {},
         consentProof: {
-          optInTimestamp: new Date().toISOString(),
-          consentTextVersion: 'v2.1',
-          source: 'landing_page_direct',
+          optInTimestamp: d.consent.optInTimestamp,
+          consentTextVersion: d.consent.consentTextVersion || '',
+          source: d.consent.source || '',
         },
       };
 
-      // Deliver via Region Connector DE
-      await this.connectors.deliverToGermanBuyer(buyer, postPayload);
+      // Deliver via Region Connector DE – a failed delivery is not a sale
+      const delivery = await this.connectors.deliverToGermanBuyer(buyer, postPayload);
+      if (!delivery.success) {
+        waterfallSteps[waterfallSteps.length - 1].outcome = `DELIVERY_FAILED (${delivery.statusCode})`;
+        continue;
+      }
 
       // Increment buyer deliveries
       buyer.deliveredToday += 1;
@@ -1225,7 +1242,7 @@ export class MarketplaceService {
     this.inMemoryReturns.unshift(returnRecord);
 
     // 4. Generate Official Credit Note (Gutschrift)
-    const creditNoteNumber = `GS-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const creditNoteNumber = `GS-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const creditNote: CreditNoteRecord = {
       id: `cn-${randomUUID()}`,
       tenantId: params.tenantId,

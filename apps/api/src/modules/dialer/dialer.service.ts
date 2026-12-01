@@ -25,9 +25,10 @@ export interface ActiveCallDto {
   status: 'RINGING' | 'ON_CALL' | 'WRAP_UP' | 'ENDED';
   startTime: string;
   durationSeconds: number;
-  mos: number;
-  jitterMs: number;
-  packetLossPercent: number;
+  /** Line quality as reported by the provider; null when the provider reports none. */
+  mos: number | null;
+  jitterMs: number | null;
+  packetLossPercent: number | null;
 }
 
 const memoryActiveCalls = new Map<string, ActiveCallDto>();
@@ -162,9 +163,9 @@ export class DialerService {
       status: 'ON_CALL',
       startTime: new Date().toISOString(),
       durationSeconds: 0,
-      mos: session.quality?.mos || 4.35,
-      jitterMs: session.quality?.jitterMs || 12,
-      packetLossPercent: session.quality?.packetLossPercent || 0.2,
+      mos: session.quality?.mos ?? null,
+      jitterMs: session.quality?.jitterMs ?? null,
+      packetLossPercent: session.quality?.packetLossPercent ?? null,
     };
 
     memoryActiveCalls.set(session.callId, activeCall);
@@ -230,18 +231,33 @@ export class DialerService {
       );
     }
 
-    // 2. Persist CDR to calls table
-    try {
-      await this.db.query(
-        `INSERT INTO calls (
-           id, tenant_id, lead_id, agent_id, telephony_provider, caller_number, callee_number,
-           start_time, end_time, duration_seconds, billable_seconds, amd_result, cost_eur, mos_score
-         ) VALUES ($1, $2, $3, $4, 'MOCK_CPaaS', '+498912345678', '+491714567890',
-           NOW() - INTERVAL '60 seconds', NOW(), 60, 60, 'HUMAN', 0.0400, 4.35)`,
-        [randomUUID(), tenantId, data.leadId, agentId]
-      );
-    } catch {
-      // Memory fallback
+    // 2. Persist the call record (CDR) with what is actually known about this call.
+    //    Duration = time between dialing and hang-up as measured by Linkora (the SIP provider
+    //    reports none). No invented numbers, durations or quality values.
+    const call = memoryActiveCalls.get(callId);
+    if (call) {
+      const started = new Date(call.startTime).getTime();
+      const seconds = call.durationSeconds > 0
+        ? call.durationSeconds
+        : Math.max(0, Math.round((Date.now() - started) / 1000));
+      const perMinute = Number(process.env.CALL_COST_PER_MINUTE_EUR ?? 0.04);
+      const billable = seconds > 0 ? Math.ceil(seconds / 60) * 60 : 0;
+      try {
+        await this.db.query(
+          `INSERT INTO calls (
+             id, tenant_id, lead_id, agent_id, telephony_provider, provider_call_id, caller_number, callee_number,
+             start_time, end_time, duration_seconds, billable_seconds, cost_eur, mos_score, jitter_ms, packet_loss_percent
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, $12, $13, $14, $15)`,
+          [
+            randomUUID(), tenantId, data.leadId, agentId, this.telephony.providerName, callId,
+            call.callerNumber, call.calleeNumber, call.startTime, seconds, billable,
+            Number(((billable / 60) * perMinute).toFixed(4)), call.mos, call.jitterMs, call.packetLossPercent,
+          ],
+        );
+      } catch (err: any) {
+        this.logger.warn(`CDR konnte nicht gespeichert werden: ${err?.message || err}`);
+      }
+      memoryActiveCalls.delete(callId);
     }
 
     // 3. 🚀 SALE FORWARDING: If this call resulted in a sale, push to Aroundhome

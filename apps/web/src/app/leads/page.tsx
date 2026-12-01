@@ -41,7 +41,6 @@ import {
   Send,
   ArrowUpRight,
   ArrowDownLeft,
-  DollarSign,
   Copy,
 } from 'lucide-react';
 
@@ -381,73 +380,6 @@ export default function LeadsPage() {
     }
     setSelectedIds(new Set());
     await fetchLeads();
-  };
-
-  const handlePartnerCallback = async (
-    leadId: string,
-    status: 'SOLD' | 'APPOINTMENT_SET' | 'REJECTED'
-  ) => {
-    const comm = status === 'SOLD' ? 180 : status === 'APPOINTMENT_SET' ? 45 : 0;
-    try {
-      const res = await fetch('/api/marketplace/callbacks/aroundhome', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          leadId,
-          partner: 'Aroundhome GmbH',
-          status,
-          commissionEur: comm,
-          notes: `Partner-Rückmeldung: ${status} vom Arbeitgeber gemeldet.`,
-          timestamp: new Date().toISOString(),
-        }),
-      });
-
-      if (res.ok) {
-        const deliveriesRaw = typeof window !== 'undefined' ? localStorage.getItem('linkora_lead_deliveries') : null;
-        const deliveries = deliveriesRaw ? JSON.parse(deliveriesRaw) : {};
-        deliveries[leadId] = {
-          ...(deliveries[leadId] || { partnerName: 'Aroundhome GmbH' }),
-          partnerStatus: status,
-          commissionEur: comm,
-          callbackAt: new Date().toISOString(),
-        };
-        localStorage.setItem('linkora_lead_deliveries', JSON.stringify(deliveries));
-
-        const newLeadStatus = status === 'SOLD' ? 'SOLD' : status === 'REJECTED' ? 'STORNO' : 'CONFIRMED';
-        const customRaw = typeof window !== 'undefined' ? localStorage.getItem('linkora_custom_leads') : null;
-        if (customRaw) {
-          const customLeads = JSON.parse(customRaw);
-          const updated = customLeads.map((l: any) =>
-            l.id === leadId
-              ? {
-                  ...l,
-                  status: newLeadStatus,
-                  partnerStatus: status,
-                  commissionEur: comm,
-                }
-              : l
-          );
-          localStorage.setItem('linkora_custom_leads', JSON.stringify(updated));
-        }
-
-        setPartnerToast({
-          type: 'success',
-          message:
-            status === 'SOLD'
-              ? `Aroundhome-Abschluss verbucht! Provision: +${comm} € gutgeschrieben.`
-              : status === 'APPOINTMENT_SET'
-              ? `Aroundhome-Termin bestätigt! Provision: +${comm} € gutgeschrieben.`
-              : 'Aroundhome-Storno verarbeitet.',
-        });
-        setTimeout(() => setPartnerToast(null), 4000);
-
-        await fetchLeads();
-        if (selectedLeadId) await openDrawer(selectedLeadId);
-      }
-    } catch (err: any) {
-      setPartnerToast({ type: 'error', message: 'Fehler beim Verarbeiten des Callbacks' });
-      setTimeout(() => setPartnerToast(null), 4000);
-    }
   };
 
   const handleQcSubmit = async () => {
@@ -1200,38 +1132,6 @@ export default function LeadsPage() {
                       </div>
                     )}
 
-                    {/* Simulation Triggers for Inbound Status Callback */}
-                    <div className="pt-2 border-t border-slate-700/60 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-slate-400 uppercase font-semibold">
-                          Partner Status-Rückmeldung testen:
-                        </span>
-                        <span className="text-[10px] text-cyan-300 font-mono">POST /callbacks/partner</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <button
-                          onClick={() => handlePartnerCallback(leadDetail.lead.id, 'SOLD')}
-                          className="py-1.5 px-2 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/30 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1"
-                        >
-                          <DollarSign className="w-3 h-3" />
-                          Abschluss (+180 €)
-                        </button>
-                        <button
-                          onClick={() => handlePartnerCallback(leadDetail.lead.id, 'APPOINTMENT_SET')}
-                          className="py-1.5 px-2 bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-500/30 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1"
-                        >
-                          <Clock className="w-3 h-3" />
-                          Termin (+45 €)
-                        </button>
-                        <button
-                          onClick={() => handlePartnerCallback(leadDetail.lead.id, 'REJECTED')}
-                          className="py-1.5 px-2 bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 border border-rose-500/30 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-1"
-                        >
-                          <X className="w-3 h-3" />
-                          Storno
-                        </button>
-                      </div>
-                    </div>
                   </div>
 
                   {/* QC Reviewer Action Panel */}

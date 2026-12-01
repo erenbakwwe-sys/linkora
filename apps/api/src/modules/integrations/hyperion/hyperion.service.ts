@@ -59,7 +59,7 @@ export class HyperionService {
   private async loadLead(tenantId: string, leadId: string) {
     const detail = await this.leadsService.getLeadDetail(tenantId, leadId);
     const lead = detail?.lead;
-    // getLeadDetail returns demo data for unknown ids – only accept the lead that was asked for
+    // only accept the lead that was asked for
     if (!lead || String(lead.id) !== String(leadId)) {
       throw new NotFoundException('Lead nicht gefunden');
     }

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Body, Param, Query, Headers, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Param, Query, Headers, UseGuards, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/guards/user.decorator.js';
 import { getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
@@ -177,14 +177,10 @@ export class MarketplaceController {
     },
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
-    return this.marketplaceService.executePingPostWaterfall({
-      tenantId: tId,
-      leadId: body.leadId,
-      leadData: body.leadData || {},
-      score0100: body.score0100 || 85,
-      scoreBand: body.scoreBand || 'A',
-    });
+    // The ping-post marketplace is not in use: Aroundhome leads go through VIP Call
+    // (POST aroundhome/leads/:id/send). Kept switched off so no lead is offered with
+    // client-supplied data or a default score.
+    throw new BadRequestException('Ping-Post ist nicht aktiv. Aroundhome-Leads werden über VIP Call gesendet.');
   }
 
   @Post('secondary-sale')

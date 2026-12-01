@@ -15,6 +15,16 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
 
+
+  // The buyer's endpoint answers 201 (stands in for the real partner API in tests)
+  const realFetch = global.fetch;
+  beforeAll(() => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 201, json: async () => ({ accepted: true }), text: async () => '' })) as any;
+  });
+  afterAll(() => {
+    global.fetch = realFetch;
+  });
+
   beforeEach(async () => {
     db = new DatabaseService();
     pricingEngine = new PricingEngineService();
@@ -22,8 +32,8 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
     connectors = new ConnectorsService();
     marketplace = new MarketplaceService(db, pricingEngine, walletLedger, connectors, {} as any);
     // The app ships no demo buyers: the tests create their own
-    solarBuyer = await marketplace.createBuyer(tenantId, { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'mock://solar' });
-    vitalisBuyer = await marketplace.createBuyer(tenantId, { name: 'Vitalis Pflege & Mobilität KG', projects: ['Treppenlift'], postEndpoint: 'mock://vitalis' });
+    solarBuyer = await marketplace.createBuyer(tenantId, { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'https://solar-buyer.test/leads' });
+    vitalisBuyer = await marketplace.createBuyer(tenantId, { name: 'Vitalis Pflege & Mobilität KG', projects: ['Treppenlift'], postEndpoint: 'https://vitalis-buyer.test/leads' });
   });
 
   describe('Dynamic Pricing Engine', () => {
@@ -90,6 +100,7 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
         postal_code: '80331',
         project_name: 'Photovoltaik',
         is_homeowner: true,
+        consent: { optInTimestamp: '2026-11-20T10:00:00Z', consentTextVersion: 'v2026.1', source: 'website' },
       };
 
       const initialWallet = walletLedger.getWallet(tenantId);
@@ -137,7 +148,7 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
       expect(returnResult.returnRecord.refundAmount).toBe(75.0);
 
       // Official Credit Note generated
-      expect(returnResult.creditNote.creditNoteNumber).toMatch(/^GS-2026-\d{4}$/);
+      expect(returnResult.creditNote.creditNoteNumber).toMatch(new RegExp(`^GS-${new Date().getFullYear()}-[0-9A-F]{8}$`));
       expect(returnResult.creditNote.amount).toBe(75.0);
 
       // 6. Ledger Balanced After Refund
@@ -152,8 +163,11 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
       const leadData = {
         first_name: 'Maximilian',
         last_name: 'Weber',
+        phone_e164: '+491714567890',
+        city: 'München',
         postal_code: '80331',
         project_name: 'Photovoltaik',
+        consent: { optInTimestamp: '2026-11-20T10:00:00Z', consentTextVersion: 'v2026.1', source: 'website' },
       };
 
       // 1. Initial Exclusive Sale
@@ -187,6 +201,42 @@ describe('Phase 4: Marketplace, Ping-Post, Pricing & Multi-Sale Lifecycle', () =
       expect(allSales.length).toBe(2);
       expect(allSales[0].id).toBe(secondSale.id);
       expect(allSales[1].id).toBe(firstSaleId);
+    });
+  });
+
+  describe('No invented data, no simulated success', () => {
+    it('refuses to offer a lead with missing data or consent', async () => {
+      await expect(
+        marketplace.executePingPostWaterfall({
+          tenantId,
+          leadId: 'x',
+          leadData: { project_name: 'Photovoltaik', postal_code: '80331', city: 'München' },
+          score0100: 90,
+          scoreBand: 'A',
+        }),
+      ).rejects.toThrow('Lead unvollständig');
+    });
+
+    it('a buyer without a real endpoint gets no lead and no sale is recorded', async () => {
+      const noEndpoint = await marketplace.createBuyer(tenantId, { name: 'Ohne Endpunkt GmbH', projects: ['Badsanierung'] });
+      const r = await marketplace.executePingPostWaterfall({
+        tenantId,
+        leadId: '77777777-0000-0000-0000-000000000009',
+        leadData: {
+          first_name: 'Anna',
+          last_name: 'Beispiel',
+          phone_e164: '+491711111111',
+          city: 'Köln',
+          postal_code: '50667',
+          project_name: 'Badsanierung',
+          consent: { optInTimestamp: '2026-11-20T10:00:00Z', source: 'website' },
+        },
+        score0100: 90,
+        scoreBand: 'A',
+      });
+      expect(r.status).toBe('UNSOLD_POOLED');
+      expect(r.sale).toBeUndefined();
+      expect(noEndpoint.id).toBeDefined();
     });
   });
 });

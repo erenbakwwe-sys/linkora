@@ -1,8 +1,7 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import {
-  MockLlmProvider,
   GeminiProvider,
   ScoringEngine,
   ConversationAnalyzer,
@@ -34,7 +33,7 @@ export interface QcQueueItem {
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
-  private readonly provider: MockLlmProvider;
+  private readonly provider: GeminiProvider;
   private readonly scoringEngine: ScoringEngine;
   private readonly conversationAnalyzer: ConversationAnalyzer;
   private readonly trAssistEngine: TrAssistEngine;
@@ -45,8 +44,9 @@ export class AiService {
   private readonly inMemoryOutcomes: OutcomeRecord[] = [];
 
   constructor(private readonly db: DatabaseService) {
-    // Default to Mock sandbox with option to switch to Gemini if key provided
-    this.provider = new MockLlmProvider();
+    // Gemini when GEMINI_API_KEY is set; otherwise scoring uses the labelled rule-based fallback
+    // and the AI-only features (call brief, transcript analysis) report that they are unavailable.
+    this.provider = new GeminiProvider();
     this.scoringEngine = new ScoringEngine(this.provider, { lowConfidenceThreshold: 0.65 });
     this.conversationAnalyzer = new ConversationAnalyzer(this.provider);
     this.trAssistEngine = new TrAssistEngine(this.provider);
@@ -137,7 +137,11 @@ export class AiService {
   }
 
   public async analyzeCallTranscript(turns: ConversationTurn[]) {
-    return this.conversationAnalyzer.analyze(turns);
+    try {
+      return await this.conversationAnalyzer.analyze(turns);
+    } catch (err: any) {
+      throw new ServiceUnavailableException(err?.message || 'KI nicht verfügbar');
+    }
   }
 
   /**
@@ -246,13 +250,18 @@ export class AiService {
       projectName: r.project_name,
       phone: r.phone_e164,
       is_homeowner: h.eigentuemer ? h.eigentuemer === 'EIGENTUM' : undefined,
+      besteErreichbarkeit: h.besteErreichbarkeit || undefined,
     };
   }
 
   public async getTrBrief(tenantId: string, leadId: string) {
     const lead = await this.loadLeadForTr(tenantId, leadId);
     if (!lead) throw new NotFoundException(`Lead ${leadId} nicht gefunden.`);
-    return this.trAssistEngine.getLeadBrief(this.toTrLead(lead));
+    try {
+      return await this.trAssistEngine.getLeadBrief(this.toTrLead(lead));
+    } catch (err: any) {
+      throw new ServiceUnavailableException(err?.message || 'KI nicht verfügbar');
+    }
   }
 
   /** Prioritized call list built from real, dialable leads. */

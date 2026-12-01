@@ -59,7 +59,7 @@ export class FallbackScorer {
       positives,
       risks,
       summary: `Deterministische Fallback-Bewertung (Regelbasiert v1): ${score}/100 Punkte (Band ${scoreBand}).`,
-      recommendedProductFit: isHomeowner ? 'Photovoltaik & Wärmepumpe Standard' : 'Eingeschränkte Eignung',
+      recommendedProductFit: isHomeowner ? leadData.project_name || leadData.product || '' : 'Eingeschränkte Eignung',
     };
 
     const inputsHash = createHash('sha256')

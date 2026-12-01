@@ -14,6 +14,9 @@ export async function runSeed(pool?: pg.Pool) {
     connectionString: process.env.DATABASE_URL || 'postgresql://linkora_user:linkora_password@localhost:5432/linkora_db',
   });
 
+  if ((process.env.NODE_ENV === 'production' || process.env.VERCEL) && process.env.ALLOW_DEV_SEED !== 'true') {
+    throw new Error('Dev seed is disabled in production. Use POST /api/system/bootstrap for base data.');
+  }
   const client = await p.connect();
   try {
     console.log('Seeding initial data...');
@@ -176,205 +179,11 @@ export async function runSeed(pool?: pg.Pool) {
       ON CONFLICT DO NOTHING;
     `);
 
-    // 8. DNC Entries (Suppression List)
-    await client.query(`
-      INSERT INTO dnc_entries (id, tenant_id, scope, phone_e164, reason)
-      VALUES
-        ('12121212-0000-0000-0000-000000000001', '${parentTenantId}', 'TENANT', '+491709999999', 'Customer requested telephone block via Robinson list')
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // 9. Sample Leads with Provenance, Consents, and Events
-    const lead1Id = '77777777-0000-0000-0000-000000000001';
-    const lead2Id = '77777777-0000-0000-0000-000000000002';
-    const lead3Id = '77777777-0000-0000-0000-000000000003';
-    const lead4Id = '77777777-0000-0000-0000-000000000004';
-
-    // Lead 1: Photovoltaik - CONFIRMED with full consent
-    await client.query(`
-      INSERT INTO leads (id, tenant_id, project_id, first_name, last_name, phone_raw, phone_e164, phone_country, line_type, email, postal_code, city, street, house_number, status, consent_verified, dnc_flag)
-      VALUES (
-        '${lead1Id}',
-        '${parentTenantId}',
-        '${pvProj.id}',
-        'Maximilian',
-        'Weber',
-        '0171 4567890',
-        '+491714567890',
-        'DE',
-        'MOBILE',
-        'm.weber@beispiel-solar.de',
-        '80331',
-        'München',
-        'Sendlinger Str.',
-        '14',
-        'CONFIRMED',
-        true,
-        false
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // Lead 1 Provenance
-    await client.query(`
-      INSERT INTO lead_provenance (id, lead_id, tenant_id, source, campaign_name, opt_in_timestamp, ip_address, landing_page_url, consent_text, consent_version, consent_channel)
-      VALUES (
-        '88888888-0000-0000-0000-000000000001',
-        '${lead1Id}',
-        '${parentTenantId}',
-        'Google Ads Search',
-        'PV_Muenchen_Q4',
-        NOW() - INTERVAL '2 days',
-        '194.25.0.12',
-        'https://angebot.solarenergie-portal.de/pv-muenchen',
-        'Ich erkläre mich damit einverstanden, dass die Linkora GmbH und deren Partner mich bezüglich eines unverbindlichen Photovoltaik-Angebots telefonisch oder per E-Mail kontaktieren dürfen. Diese Einwilligung kann ich jederzeit widerrufen.',
-        'v2.1',
-        'ONLINE_FORM'
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // Lead 1 Consent Record
-    await client.query(`
-      INSERT INTO lead_consents (id, lead_id, tenant_id, consent_type, channel, granted_at, is_valid)
-      VALUES (
-        '88888888-1111-0000-0000-000000000001',
-        '${lead1Id}',
-        '${parentTenantId}',
-        'MARKETING_PHONE',
-        'PHONE',
-        NOW() - INTERVAL '2 days',
-        true
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // Lead 1 Answers
-    const pvQ1 = `ffffffff-0001-0000-0000-000000000001`;
-    const pvQ2 = `ffffffff-0001-0000-0000-000000000002`;
-    const pvQ3 = `ffffffff-0001-0000-0000-000000000003`;
-    await client.query(`
-      INSERT INTO lead_answers (lead_id, question_id, questionnaire_version_id, value_raw, value_normalized)
-      VALUES
-        ('${lead1Id}', '${pvQ1}', '${pvProj.versionId}', 'Ja, Alleineigentümer', '"OWNER"'::jsonb),
-        ('${lead1Id}', '${pvQ2}', '${pvProj.versionId}', 'Satteldach', '"SATTELDACH"'::jsonb),
-        ('${lead1Id}', '${pvQ3}', '${pvProj.versionId}', '5200', '5200'::jsonb)
-      ON CONFLICT DO NOTHING;
-    `);
-
-    // Lead 1 Event
-    await client.query(`
-      INSERT INTO lead_events (lead_id, tenant_id, event_type, actor_type, payload)
-      VALUES ('${lead1Id}', '${parentTenantId}', 'LEAD_CONFIRMED', 'USER', '{"reason": "QC Review passed successfully", "score": 88}'::jsonb)
-      ON CONFLICT DO NOTHING;
-    `);
-
-    // Lead 2: Wärmepumpe - QC_PENDING with consent
-    const wpProj = projectMap['waermepumpe'];
-    await client.query(`
-      INSERT INTO leads (id, tenant_id, project_id, first_name, last_name, phone_raw, phone_e164, phone_country, line_type, email, postal_code, city, street, house_number, status, consent_verified, dnc_flag)
-      VALUES (
-        '${lead2Id}',
-        '${parentTenantId}',
-        '${wpProj.id}',
-        'Claudia',
-        'Fischer',
-        '040 7654321',
-        '+49407654321',
-        'DE',
-        'FIXED_LINE',
-        'c.fischer@nord-mail.de',
-        '20095',
-        'Hamburg',
-        'Mönckebergstraße',
-        '42',
-        'QC_PENDING',
-        true,
-        false
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    await client.query(`
-      INSERT INTO lead_provenance (id, lead_id, tenant_id, source, campaign_name, opt_in_timestamp, ip_address, landing_page_url, consent_text, consent_version, consent_channel)
-      VALUES (
-        '88888888-0000-0000-0000-000000000002',
-        '${lead2Id}',
-        '${parentTenantId}',
-        'Meta Ads',
-        'Waermepumpe_Nord',
-        NOW() - INTERVAL '1 day',
-        '84.116.4.21',
-        'https://waerme.klima-vergleich24.de/hamburg',
-        'Ja, ich erteile meine ausdrückliche Einwilligung zur telefonischen Kontaktaufnahme zur Beratung für eine Wärmepumpe.',
-        'v1.0',
-        'ONLINE_FORM'
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // Lead 3: Treppenlift - NEW, NO CONSENT PROOF (Should trigger hard stop on dial/sale)
-    const tlProj = projectMap['treppenlift'];
-    await client.query(`
-      INSERT INTO leads (id, tenant_id, project_id, first_name, last_name, phone_raw, phone_e164, phone_country, line_type, email, postal_code, city, street, house_number, status, consent_verified, dnc_flag)
-      VALUES (
-        '${lead3Id}',
-        '${parentTenantId}',
-        '${tlProj.id}',
-        'Gerhard',
-        'Müller',
-        '069 8877665',
-        '+49698877665',
-        'DE',
-        'FIXED_LINE',
-        'g.mueller@web.de',
-        '60311',
-        'Frankfurt am Main',
-        'Zeil',
-        '105',
-        'NEW',
-        false,
-        false
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // Lead 4: Photovoltaik - On DNC List (Should be blocked by DNC suppression)
-    await client.query(`
-      INSERT INTO leads (id, tenant_id, project_id, first_name, last_name, phone_raw, phone_e164, phone_country, line_type, email, postal_code, city, street, house_number, status, consent_verified, dnc_flag)
-      VALUES (
-        '${lead4Id}',
-        '${parentTenantId}',
-        '${pvProj.id}',
-        'Stefan',
-        'Klaus',
-        '0170 9999999',
-        '+491709999999',
-        'DE',
-        'MOBILE',
-        's.klaus@t-online.de',
-        '70173',
-        'Stuttgart',
-        'Königstraße',
-        '28',
-        'NEW',
-        true,
-        true
-      )
-      ON CONFLICT (id) DO NOTHING;
-    `);
-
-    // 10. Sample Callbacks (Rückrufe)
-    await client.query(`
-      INSERT INTO callbacks (id, tenant_id, lead_id, assigned_user_id, scheduled_at, timezone, notes, status)
-      VALUES
-        ('98989898-0000-0000-0000-000000000001', '${parentTenantId}', '${lead2Id}', '99999999-0000-0000-0000-000000000005', NOW() + INTERVAL '2 hours', 'Europe/Berlin', 'Kunde wünscht Rückruf nach 16:30 Uhr wegen Ehepartner', 'PENDING'),
-        ('98989898-0000-0000-0000-000000000002', '${parentTenantId}', '${lead1Id}', '99999999-0000-0000-0000-000000000006', NOW() - INTERVAL '30 minutes', 'Europe/Berlin', 'Dringend: Detailfragen zum Speicherangebot', 'PENDING')
-      ON CONFLICT (id) DO NOTHING;
-    `);
+    // No sample leads, callbacks or suppression entries: real data comes from imports,
+    // the partner API and the agents (see POST /api/system/bootstrap for base data).
 
     await client.query('COMMIT');
-    console.log('Seed completed successfully with 8 products, questionnaires, leads, and callbacks.');
+    console.log('Seed completed: tenants, roles, users, products and wrap-up codes (no sample leads).');
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('Seed failed:', err);

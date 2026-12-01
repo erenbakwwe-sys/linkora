@@ -74,14 +74,7 @@ export class GitasisProvider implements TelephonyProvider {
       direction: 'OUTBOUND',
       startTime: new Date(),
       durationSeconds: 0,
-      quality: {
-        callId,
-        mos: 4.4,
-        jitterMs: 12,
-        packetLossPercent: 0.05,
-        rttMs: 36,
-        audioCodec: 'G.711 A-law / 64kbit/s',
-      },
+      // Calls run through the agent's SIP softphone: Linkora receives no line-quality metrics.
     };
   }
 

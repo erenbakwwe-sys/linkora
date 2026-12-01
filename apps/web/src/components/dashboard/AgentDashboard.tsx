@@ -147,6 +147,24 @@ export const AgentDashboard: React.FC = () => {
   // Chat State
   const [chatTab, setChatTab] = useState<'TEAM' | 'FIRMA'>('TEAM');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const loadChat = () =>
+    fetch(`/api/operations/chat?channelId=${chatTab === 'FIRMA' ? 'firma' : 'general'}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) =>
+        setChatMessages(
+          (Array.isArray(rows) ? rows : []).map((m: any) => ({
+            id: String(m.id),
+            sender: m.senderName || '—',
+            text: m.message,
+            time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+          })),
+        ),
+      )
+      .catch(() => undefined);
+  useEffect(() => {
+    loadChat();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatTab]);
   const [newMessage, setNewMessage] = useState('');
 
   // Toast State
@@ -196,30 +214,26 @@ export const AgentDashboard: React.FC = () => {
     }
   };
 
-  // Repair WebRTC connection
+  // Reset the audio status display (calls run through the SIP softphone)
   const handleRepairAudio = () => {
-    setAudioStatus('Bağlanıyor...');
-    setTimeout(() => {
-      setAudioStatus('Hazır / Bereit');
-      showToast('✅ WebRTC-Verbindung und Audio-Stream erfolgreich repariert.');
-    }, 700);
+    setAudioStatus('Hazır / Bereit');
+    showToast('Bitte Softphone (MicroSIP / Zoiper) prüfen – Gespräche laufen über das Softphone.');
   };
 
-  // Manual Dial
+  // Click-to-call: hands the number to the desktop SIP softphone (MicroSIP / Zoiper)
   const handleManualCall = () => {
-    const cleanNum = phoneNumber.trim();
+    const cleanNum = phoneNumber.trim().replace(/[^\d+]/g, '');
     if (!cleanNum) {
       showToast('Bitte geben Sie zuerst eine Telefonnummer ein.');
       return;
     }
-    setIsDialing(true);
-    setAudioStatus('Aranıyor...');
-    setTimeout(() => {
-      setIsDialing(false);
-      setIsOnCall(true);
-      setAudioStatus('Görüşme Aktif');
-      showToast(`Arama başlatıldı: ${cleanNum}`);
-    }, 1200);
+    try {
+      window.location.href = `sip:${cleanNum}`;
+    } catch {
+      window.location.href = `tel:${cleanNum}`;
+    }
+    setIsOnCall(true);
+    setAudioStatus(`Softphone gestartet: ${cleanNum}`);
   };
 
   const handleHangup = () => {
@@ -228,23 +242,15 @@ export const AgentDashboard: React.FC = () => {
     setShowOutcomeModal(true);
   };
 
+  // A sale only counts once the customer is recorded as a lead (Kunde hinzufügen);
+  // the figures above come from the server, nothing is counted locally.
   const handleSaveOutcome = () => {
     setShowOutcomeModal(false);
     if (selectedOutcome === 'TERMIN_VEREINBART') {
-      setTotalSales((prev) => prev + 1);
-      setLast30DaysSales((prev) => prev + 1);
-      const newRec: SaleRecord = {
-        id: 'sale-' + Date.now(),
-        customerName: phoneNumber || 'Neuer Kunde',
-        project: selectedCampaign || '—',
-        amount: '—',
-        time: new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
-        status: 'Bestätigt',
-      };
-      setSalesRecords((prev) => [newRec, ...prev]);
-      showToast('🎉 Çağrı sonucu kaydedildi: Termin vereinbart (Verkauf erfasst)!');
+      showToast('Termin vereinbart – bitte den Kunden jetzt erfassen.');
+      router.push(`/kunde-hinzufuegen${phoneNumber ? `?phone=${encodeURIComponent(phoneNumber)}` : ''}`);
     } else {
-      showToast(`Çağrı sonucu kaydedildi: ${selectedOutcome}`);
+      showToast(`Gesprächsergebnis: ${selectedOutcome}`);
     }
   };
 
@@ -252,14 +258,15 @@ export const AgentDashboard: React.FC = () => {
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMessage.trim()) return;
-    const msg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: agentName,
-      text: newMessage.trim(),
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    setChatMessages((prev) => [...prev, msg]);
+    const text = newMessage.trim();
     setNewMessage('');
+    fetch('/api/operations/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: chatTab === 'FIRMA' ? 'firma' : 'general', message: text }),
+    })
+      .then((r) => (r.ok ? loadChat() : showToast('Nachricht konnte nicht gesendet werden.')))
+      .catch(() => showToast('Nachricht konnte nicht gesendet werden.'));
   };
 
   // Add customer submit
@@ -272,8 +279,8 @@ export const AgentDashboard: React.FC = () => {
 
     setSavingCustomer(true);
     try {
-      // Send to API
-      await fetch('/api/v1/leads', {
+      // Send to API – success is only shown when the server actually stored the lead
+      const res = await fetch('/api/v1/leads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -288,7 +295,13 @@ export const AgentDashboard: React.FC = () => {
           consentProof: newConsent,
           notes: newNotes.trim() || undefined,
         }),
-      }).catch(() => {});
+      }).catch(() => null);
+      if (!res || !res.ok) {
+        const body = res ? await res.json().catch(() => null) : null;
+        const msg = Array.isArray(body?.message) ? body.message[0] : body?.message || body?.error;
+        showToast(`Kunde nicht gespeichert: ${msg || 'Server nicht erreichbar'}`);
+        return;
+      }
 
       setShowAddCustomerModal(false);
       setTotalSales((prev) => prev + 1);

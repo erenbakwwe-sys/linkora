@@ -22,6 +22,16 @@ describe('Phase 6: Public Website, Anti-Spam Honeypot, Consent & Golden Path', (
 
   const tenantId = '11111111-1111-1111-1111-111111111111';
 
+
+  // The buyer's endpoint answers 201 (stands in for the real partner API in tests)
+  const realFetch = global.fetch;
+  beforeAll(() => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 201, json: async () => ({ accepted: true }), text: async () => '' })) as any;
+  });
+  afterAll(() => {
+    global.fetch = realFetch;
+  });
+
   beforeEach(async () => {
     db = new DatabaseService();
     auditService = new AuditService(db);
@@ -33,7 +43,7 @@ describe('Phase 6: Public Website, Anti-Spam Honeypot, Consent & Golden Path', (
     walletLedger = new WalletLedgerService(db);
     connectors = new ConnectorsService();
     marketplaceService = new MarketplaceService(db, pricingEngine, walletLedger, connectors, {} as any);
-    await marketplaceService.createBuyer('11111111-1111-1111-1111-111111111111', { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'mock://solar' });
+    await marketplaceService.createBuyer('11111111-1111-1111-1111-111111111111', { name: 'Solar Direkt Deutschland GmbH', projects: ['Photovoltaik'], postEndpoint: 'https://solar-buyer.test/leads' });
   });
 
   describe('Anti-Spam Honeypot & Consent Validation (SPEC Section 7)', () => {
@@ -144,6 +154,7 @@ describe('Phase 6: Public Website, Anti-Spam Honeypot, Consent & Golden Path', (
           postal_code: '80331',
           project_name: 'Photovoltaik',
           is_homeowner: true,
+            consent: { optInTimestamp: '2026-11-20T10:00:00Z', consentTextVersion: 'v2026.1', source: 'website' },
         },
         score0100: 92,
         scoreBand: 'A',

@@ -434,11 +434,6 @@ export class IngestionService {
    * Check DNC suppression table.
    */
   async checkDnc(tenantId: string, phoneE164: string): Promise<boolean> {
-    // Check in-memory demo entries
-    if (phoneE164 === '+491709999999') {
-      return true;
-    }
-
     try {
       const res = await this.db.query(
         `SELECT id FROM dnc_entries

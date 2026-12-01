@@ -114,7 +114,7 @@ export default function KundeHinzufuegenPage() {
   const { locale } = useI18n();
 
   const agentName = user?.firstName || user?.username || '';
-  const assignedCallerId = user?.callerIdNumber || '+494042925873';
+  const assignedCallerId = user?.callerIdNumber || '—';
 
   // Project Selection State
   const [selectedProject, setSelectedProject] = useState<string>('');
@@ -217,6 +217,24 @@ export default function KundeHinzufuegenPage() {
   // Chat State
   const [chatTab, setChatTab] = useState<'TEAM' | 'FIRMA'>('TEAM');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const loadChat = () =>
+    fetch('/api/operations/chat?channelId=general')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) =>
+        setChatMessages(
+          (Array.isArray(rows) ? rows : []).map((m: any) => ({
+            id: String(m.id),
+            sender: m.senderName || '—',
+            text: m.message,
+            time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+          })),
+        ),
+      )
+      .catch(() => undefined);
+  useEffect(() => {
+    loadChat();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [newMessage, setNewMessage] = useState('');
 
   const showToast = (msg: string) => {
@@ -264,28 +282,26 @@ export default function KundeHinzufuegenPage() {
     }
   };
 
-  // Repair WebRTC
+  // Reset the audio status display (calls run through the SIP softphone)
   const handleRepairAudio = () => {
-    setAudioStatus('Bağlanıyor...');
-    setTimeout(() => {
-      setAudioStatus('Hazır / Bereit');
-      showToast('✅ WebRTC-Verbindung neu kalibriert.');
-    }, 600);
+    setAudioStatus('Hazır / Bereit');
+    showToast('Bitte Softphone (MicroSIP / Zoiper) prüfen – Gespräche laufen über das Softphone.');
   };
 
-  // Call simulation
+  // Click-to-call: hands the number to the desktop SIP softphone (MicroSIP / Zoiper)
   const handleManualCall = () => {
-    if (!phoneNumber.trim()) {
+    const num = phoneNumber.trim().replace(/[^\d+]/g, '');
+    if (!num) {
       showToast('Bitte geben Sie zuerst eine Telefonnummer ein.');
       return;
     }
-    setIsDialing(true);
-    setAudioStatus('Aranıyor...');
-    setTimeout(() => {
-      setIsDialing(false);
-      setIsOnCall(true);
-      setAudioStatus('Görüşme Aktif');
-    }, 1000);
+    try {
+      window.location.href = `sip:${num}`;
+    } catch {
+      window.location.href = `tel:${num}`;
+    }
+    setIsOnCall(true);
+    setAudioStatus(`Softphone gestartet: ${num}`);
   };
 
   const handleHangup = () => {
@@ -298,17 +314,18 @@ export default function KundeHinzufuegenPage() {
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMessage.trim()) return;
-    const msg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: agentName,
-      text: newMessage.trim(),
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    setChatMessages((prev) => [...prev, msg]);
+    const text = newMessage.trim();
     setNewMessage('');
+    fetch('/api/operations/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: 'general', message: text }),
+    })
+      .then((r) => (r.ok ? loadChat() : showToast('Nachricht konnte nicht gesendet werden.')))
+      .catch(() => showToast('Nachricht konnte nicht gesendet werden.'));
   };
 
-  // File upload simulation
+  // Attach a recording file to the customer record
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -317,7 +334,7 @@ export default function KundeHinzufuegenPage() {
         return;
       }
       setAudioFileName(file.name);
-      showToast(`Sprachaufnahme "${file.name}" ausgewählt.`);
+      showToast(`Dateiname "${file.name}" vermerkt – die Datei selbst wird nicht hochgeladen.`);
     }
   };
 

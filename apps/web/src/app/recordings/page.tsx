@@ -46,8 +46,6 @@ export default function RecordingsPage() {
   const [recordings, setRecordings] = useState<CallRecording[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedRecording, setSelectedRecording] = useState<CallRecording | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [playProgress, setPlayProgress] = useState(25); // percentage for demo waveform
 
   const fetchRecordings = async () => {
     setLoading(true);
@@ -114,7 +112,6 @@ export default function RecordingsPage() {
                     key={rec.id}
                     onClick={() => {
                       setSelectedRecording(rec);
-                      setIsPlaying(false);
                     }}
                     className={`p-3.5 hover:bg-slate-50 cursor-pointer transition flex items-center justify-between group ${
                       selectedRecording?.id === rec.id ? 'bg-rose-50/40 border-l-4 border-rose-600' : ''
@@ -175,72 +172,32 @@ export default function RecordingsPage() {
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => alert('Download der Aufzeichnung (DSGVO-Berechtigung erforderlich)')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Audio (.wav)</span>
-                  </button>
+                  {selectedRecording.audioUrl ? (
+                    <a
+                      href={selectedRecording.audioUrl}
+                      download
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Audio herunterladen</span>
+                    </a>
+                  ) : null}
                 </div>
 
-                {/* Dual-Channel Waveform Mock Visualizer */}
+                {/* Real audio file of the recording (if stored) */}
                 <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
                   <div className="flex items-center justify-between text-xs text-slate-400">
                     <span className="flex items-center gap-2">
                       <Volume2 className="w-4 h-4 text-rose-400" />
-                      <span>Kanal 1: Agent (Links) · Kanal 2: Kunde (Rechts)</span>
+                      <span>Gesprächsaufzeichnung</span>
                     </span>
-                    <span className="font-mono text-slate-200 font-bold">
-                      {selectedRecording.durationFormatted}
-                    </span>
+                    <span className="font-mono text-slate-200 font-bold">{selectedRecording.durationFormatted}</span>
                   </div>
-
-                  {/* Waveform graphic */}
-                  <div className="space-y-1.5 py-1">
-                    <div className="h-5 flex items-center gap-0.5 opacity-90">
-                      {Array.from({ length: 48 }).map((_, i) => (
-                        <div
-                          key={`ch1-${i}`}
-                          className="flex-1 bg-sky-400 rounded-full transition-all"
-                          style={{
-                            height: `${Math.max(15, ((Math.sin(i * 0.4) + 1) / 2) * 100)}%`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                    <div className="h-5 flex items-center gap-0.5 opacity-90">
-                      {Array.from({ length: 48 }).map((_, i) => (
-                        <div
-                          key={`ch2-${i}`}
-                          className="flex-1 bg-rose-400 rounded-full transition-all"
-                          style={{
-                            height: `${Math.max(15, ((Math.cos(i * 0.3) + 1) / 2) * 100)}%`,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Playback Controls */}
-                  <div className="flex items-center justify-between pt-1">
-                    <button
-                      onClick={() => setIsPlaying(!isPlaying)}
-                      className="p-2.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer shadow-xs"
-                    >
-                      {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-white" />}
-                    </button>
-
-                    <div className="flex-1 mx-4">
-                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden cursor-pointer">
-                        <div className="h-full bg-rose-500 transition-all" style={{ width: `${playProgress}%` }}></div>
-                      </div>
-                    </div>
-
-                    <span className="text-[11px] font-mono text-slate-400">
-                      00:36 / {selectedRecording.durationFormatted}
-                    </span>
-                  </div>
+                  {selectedRecording.audioUrl ? (
+                    <audio controls preload="none" src={selectedRecording.audioUrl} className="w-full" />
+                  ) : (
+                    <p className="text-xs text-slate-400">Keine Audiodatei gespeichert.</p>
+                  )}
                 </div>
 
                 {/* Diarized Transcript (Speaker Separation) */}

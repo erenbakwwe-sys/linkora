@@ -5,6 +5,8 @@ import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
+import { vipCallToLeadStatus } from './vipcall.status.js';
+export { vipCallToLeadStatus };
 import { DEFAULT_TENANT_ID, getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
 import {
   Buyer,
@@ -17,27 +19,6 @@ import {
 } from './types.js';
 
 export const AROUNDHOME_BUYER_ID = 'buyer-aroundhome';
-
-/** VIP Call status code -> our lead status (unknown codes leave the status unchanged). */
-export function vipCallToLeadStatus(code: string | null | undefined): string | null {
-  switch ((code || '').toLowerCase()) {
-    case 'approved':
-    case 'accepted':
-      return 'CONFIRMED';
-    case 'paid':
-    case 'sold':
-      return 'SOLD';
-    case 'qc_rejected':
-    case 'rejected':
-    case 'storno':
-      return 'STORNO';
-    case 'returned':
-    case 'qc_returned':
-      return 'RETURNED';
-    default:
-      return null;
-  }
-}
 
 @Injectable()
 export class MarketplaceService {
@@ -861,6 +842,7 @@ export class MarketplaceService {
       const partner = {
         ...(code ? { code } : {}),
         ...(leadData.status?.label ? { label: leadData.status.label } : {}),
+        ...(leadData.status?.reason ? { reason: leadData.status.reason } : {}),
         ...(Object.keys(money).length ? { money } : {}),
         ...(leadId ? { vipcallLeadId: leadId } : {}),
         event: eventType,

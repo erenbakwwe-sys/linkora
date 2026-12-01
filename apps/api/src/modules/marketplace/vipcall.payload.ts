@@ -31,13 +31,16 @@ const TB_LIFT: Record<string, string> = {
   HUBLIFT: 'Hublift',
   UNBEKANNT: 'Weiß nicht',
 };
+/**
+ * VIP Call accepts only: Sofort | 1 bis 3 Monate | 4 bis 6 Monate | 7 bis 12 Monate | Später als 12 Monate.
+ * SPAETER / UNKLAR from the partner cannot be placed in one of these without guessing -> note only.
+ */
 const TB_ZEIT: Record<string, string> = {
   SOFORT: 'Sofort',
-  M1_3: 'In 1-3 Monaten',
-  M3_6: 'In 3-6 Monaten',
-  SPAETER: 'Später',
-  UNKLAR: 'Weiß nicht',
+  M1_3: '1 bis 3 Monate',
+  M3_6: '4 bis 6 Monate',
 };
+const TB_ZEIT_NOTE: Record<string, string> = { SPAETER: 'Zeitrahmen: später', UNKLAR: 'Zeitrahmen: unklar' };
 const TB_TREPPE: Record<string, string> = {
   GERADE: 'gerade',
   KURVIG: 'kurvig',
@@ -140,7 +143,10 @@ export function buildVipCallPayload(
     const gebaeude = s(h.haustyp) ? vipCallGebaeudetyp(s(h.haustyp)) : null;
     if (gebaeude) answers.um_welchen_gebaeudetyp_handelt_es_sich = gebaeude;
     else if (s(h.haustyp)) noteParts.push(`Gebäudetyp: ${s(h.haustyp)}`);
+    const zeitText = s(extra.partnerPayload?.zeitrahmenText);
     const details = [
+      TB_ZEIT_NOTE[h.zeitrahmen],
+      zeitText && `Zeitwunsch: ${zeitText}`,
       TB_TREPPE[h.treppenform] && `Treppe ${TB_TREPPE[h.treppenform]}`,
       INNEN_AUSSEN[h.innenAussen] && `Lift ${INNEN_AUSSEN[h.innenAussen]}`,
       h.etagen && `${h.etagen} Etage(n)`,

@@ -73,6 +73,7 @@ interface Lead {
   /** VIP Call / Aroundhome result (from the delivery response and the status webhook) */
   partnerCode?: string | null;
   partnerLabel?: string | null;
+  partnerReason?: string | null;
   partnerMoney?: { amount?: number; currency?: string; state?: string } | null;
   partnerVipId?: string | number | null;
   partnerDeliveryId?: string;
@@ -239,6 +240,7 @@ export default function LeadsPage() {
               partnerDeliveryId: d.externalId,
               partnerCode: p.code ?? first.status?.code ?? null,
               partnerLabel: p.label ?? first.status?.label ?? null,
+              partnerReason: p.reason ?? (p.code ? null : first.status?.reason) ?? null,
               partnerMoney: p.money ?? first.money ?? null,
               partnerVipId: p.vipcallLeadId ?? first.lead_id ?? null,
             };
@@ -802,6 +804,7 @@ export default function LeadsPage() {
                           >
                             <Send className="w-3 h-3" />
                             Aroundhome: {lead.partnerLabel || lead.partnerCode}
+                            {lead.partnerReason ? ` – ${lead.partnerReason}` : ''}
                             {partnerMoneyText(lead.partnerMoney)}
                           </span>
                         ) : lead.partnerStatus === 'SOLD' ? (
@@ -1092,6 +1095,7 @@ export default function LeadsPage() {
                           const p = d.partner || {};
                           const first = d.response?.lead || {};
                           const label = p.label ?? first.status?.label ?? p.code ?? first.status?.code;
+                          const reason = p.reason ?? (p.code ? null : first.status?.reason);
                           const vipId = p.vipcallLeadId ?? first.lead_id;
                           const money = p.money ?? first.money;
                           return (
@@ -1106,6 +1110,12 @@ export default function LeadsPage() {
                                 <div className="flex justify-between text-slate-300">
                                   <span>Status bei Aroundhome:</span>
                                   <strong className="text-white">{label}</strong>
+                                </div>
+                              )}
+                              {reason && (
+                                <div className="flex justify-between text-slate-300">
+                                  <span>Grund:</span>
+                                  <strong className="text-rose-300">{reason}</strong>
                                 </div>
                               )}
                               {money && Number(money.amount) > 0 && (

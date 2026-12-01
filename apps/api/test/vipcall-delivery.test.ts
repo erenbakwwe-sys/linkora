@@ -37,7 +37,7 @@ describe('VIP Call payload (Aroundhome)', () => {
       answers: {
         anrede: 'Frau',
         was_fuer_einen_lift_suchen_sie: expect.stringContaining('Sitzlift'),
-        wann_wird_der_lift_benoetigt: 'In 1-3 Monaten',
+        wann_wird_der_lift_benoetigt: '1 bis 3 Monate',
         sind_sie_eigentuemer_entscheider: 'Ja',
       },
       consent: { contact: true, source: 'Partner-API: Partner GmbH' },
@@ -62,6 +62,18 @@ describe('VIP Call payload (Aroundhome)', () => {
   it('rejects projects VIP Call does not accept (e.g. Hausnotruf)', () => {
     const lead: any = { ...leadRow(), project_slug: 'hausnotruf', project_id: 'cccccccc-0000-0000-0000-000000000006', project_name: 'Hausnotruf' };
     expect(buildVipCallPayload(lead).errors.product).toBeDefined();
+  });
+
+  it('sends only time frames VIP Call accepts; unclear ones go to the note', () => {
+    const lead: any = leadRow();
+    lead.extra_data.hyperion.zeitrahmen = 'UNKLAR';
+    lead.extra_data.partnerPayload = { zeitrahmenText: 'Wenn es soweit wäre' };
+    const { payload } = buildVipCallPayload(lead);
+    expect(payload!.answers).not.toHaveProperty('wann_wird_der_lift_benoetigt');
+    expect(payload!.customer.note).toContain('Zeitrahmen: unklar');
+    expect(payload!.customer.note).toContain('Zeitwunsch: Wenn es soweit wäre');
+    lead.extra_data.hyperion.zeitrahmen = 'M3_6';
+    expect(buildVipCallPayload(lead).payload!.answers.wann_wird_der_lift_benoetigt).toBe('4 bis 6 Monate');
   });
 
   it('maps the building type to the values VIP Call accepts', () => {
@@ -123,6 +135,15 @@ describe('VipCallDeliveryService', () => {
     expect(init.headers.Authorization).toBe('Bearer lk_test_dummy');
     expect(JSON.parse(init.body).product).toBe('tb');
     expect(stored[0]).toMatchObject({ ok: true, externalId: `LNK-${id}` });
+  });
+
+  it('keeps an immediate rejection with its reason and marks the lead Storno', async () => {
+    const body = { ok: true, lead: { lead_id: 13775, status: { code: 'rejected', label: 'Abgelehnt', reason: 'Blacklist' } } };
+    global.fetch = jest.fn(async () => ({ ok: true, status: 201, text: async () => JSON.stringify(body) })) as any;
+    await svc.deliver('t1', id);
+    expect(stored[0].partner).toMatchObject({ vipcallLeadId: 13775, code: 'rejected', label: 'Abgelehnt', reason: 'Blacklist' });
+    const update = (db.query as jest.Mock).mock.calls.filter(([sql]: any[]) => String(sql).startsWith('UPDATE leads')).pop();
+    expect(update[1][4]).toBe('STORNO');
   });
 });
 

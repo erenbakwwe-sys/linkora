@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
+import { vipCallToLeadStatus } from './vipcall.status.js';
 import { buildVipCallPayload } from './vipcall.payload.js';
 
 const DEFAULT_URL = 'https://vipcalldailer.com/api/v1/leads';
@@ -115,6 +116,7 @@ export class VipCallDeliveryService {
               vipcallLeadId: vipLead.lead_id ?? response.lead_id ?? null,
               code: vipLead.status?.code ?? null,
               label: vipLead.status?.label ?? null,
+              reason: vipLead.status?.reason ?? null,
               money: vipLead.money ?? null,
               updatedAt: new Date().toISOString(),
             },
@@ -124,10 +126,10 @@ export class VipCallDeliveryService {
     await this.db.query(
       `UPDATE leads
        SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('aroundhomeDelivery', $1::jsonb),
-           status = CASE WHEN $2::boolean THEN 'ROUTED' ELSE status END,
+           status = CASE WHEN $2::boolean THEN COALESCE($5::text, 'ROUTED') ELSE status END,
            updated_at = NOW()
        WHERE id = $3 AND tenant_id = $4`,
-      [JSON.stringify(delivery), ok, leadId, tenantId],
+      [JSON.stringify(delivery), ok, leadId, tenantId, ok ? vipCallToLeadStatus(vipLead?.status?.code) : null],
     );
     await this.db
       .query(

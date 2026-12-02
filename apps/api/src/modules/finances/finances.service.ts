@@ -83,19 +83,61 @@ export class FinancesService {
        WHERE s.tenant_id = $1 ORDER BY s.sold_at DESC LIMIT 100`,
       [tenantId],
     );
+    // Fees Aroundhome reported via VIP Call (status webhook): approved = due in due_month, paid = received
+    const vip = await this.db.query(
+      `SELECT l.id, l.first_name, l.last_name, l.updated_at,
+              l.extra_data->'aroundhomeDelivery'->'partner' AS p
+       FROM leads l
+       WHERE l.tenant_id = $1
+         AND l.extra_data->'aroundhomeDelivery'->'partner'->>'code' IN ('approved', 'paid')
+         AND (l.extra_data->'aroundhomeDelivery'->'partner'->'money'->>'amount')::numeric > 0
+       ORDER BY l.updated_at DESC`,
+      [tenantId],
+    );
+    const nextMonth = new Date();
+    nextMonth.setUTCDate(1);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const nextMonthKey = nextMonth.toISOString().slice(0, 7);
+    let vipPaid = 0;
+    let vipDue = 0;
+    let vipNextMonth = 0;
+    const vipEntries = vip.rows.map((row: any) => {
+      const money = row.p?.money || {};
+      const amount = Number(money.amount) || 0;
+      const paid = money.state === 'paid' || row.p?.code === 'paid';
+      if (paid) vipPaid += amount;
+      else {
+        vipDue += amount;
+        if (money.due_month === nextMonthKey) vipNextMonth += amount;
+      }
+      return {
+        id: row.id,
+        source: `Aroundhome (VIP Call) – ${[row.first_name, row.last_name].filter(Boolean).join(' ')}`,
+        amount,
+        date: new Date(row.p?.updatedAt || row.updated_at).toISOString().slice(0, 10),
+        status: paid ? 'PAID' : 'APPROVED',
+        dueMonth: money.due_month || null,
+        vipcallLeadId: row.p?.vipcallLeadId ?? null,
+      };
+    });
+
     const r = sums.rows[0] || {};
+    const round = (n: number) => Math.round(n * 100) / 100;
     return {
-      totalRealizedIncomeEur: Number(r.realized || 0),
+      totalRealizedIncomeEur: round(Number(r.realized || 0) + vipPaid),
       totalCommissionsPaidEur: 0,
-      offenFälligEur: Number(r.open_due || 0),
-      naechsterMonatEur: Number(r.next_month || 0),
-      incomeEntries: entries.rows.map((e: any) => ({
-        id: e.id,
-        source: `Lead-Verkauf${e.buyer ? ` (${e.buyer})` : ''}`,
-        amount: Number(e.sale_price),
-        date: new Date(e.sold_at).toISOString().slice(0, 10),
-        status: e.status === 'COMPLETED' ? 'PAID' : e.status,
-      })),
+      offenFälligEur: round(Number(r.open_due || 0) + vipDue),
+      naechsterMonatEur: round(Number(r.next_month || 0) + vipNextMonth),
+      incomeEntries: [
+        ...vipEntries,
+        ...entries.rows.map((e: any) => ({
+          id: e.id,
+          source: `Lead-Verkauf${e.buyer ? ` (${e.buyer})` : ''}`,
+          amount: Number(e.sale_price),
+          date: new Date(e.sold_at).toISOString().slice(0, 10),
+          status: e.status === 'COMPLETED' ? 'PAID' : e.status,
+        })),
+      ],
     };
   }
 

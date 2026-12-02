@@ -42,6 +42,7 @@ interface WallboardStats {
   leaderboard: { name: string; conversions: number; calls: number; talk_seconds: number }[];
 }
 
+const DAILY_GOAL = Number(process.env.NEXT_PUBLIC_DAILY_GOAL) || 50;
 const hm = (sec: number) => `${Math.floor(sec / 3600)}h ${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}m`;
 const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -139,7 +140,7 @@ export default function WallboardPage() {
             <div className="px-3.5 py-1.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-2">
               <Radio className="w-3.5 h-3.5 text-sky-400 animate-pulse" />
               <span className="font-mono text-base md:text-lg font-bold text-sky-400 tracking-wider">
-                {currentTime || '16:40:00'}
+                {currentTime || '--:--:--'}
               </span>
             </div>
 
@@ -368,7 +369,8 @@ export default function WallboardPage() {
             </div>
 
             <div className="p-3 rounded-2xl bg-slate-900/60 border border-slate-800/60 text-[11px] text-slate-400 text-center">
-              Floor-Tagesziel: <span className="font-bold text-white">50 Abschlüsse</span> &bull; Noch <span className="font-bold text-amber-400">12</span> offen
+              Floor-Tagesziel: <span className="font-bold text-white">{DAILY_GOAL} Abschlüsse</span> &bull; Noch{' '}
+              <span className="font-bold text-amber-400">{Math.max(0, DAILY_GOAL - (stats?.conversionsToday ?? 0))}</span> offen
             </div>
           </div>
         </div>

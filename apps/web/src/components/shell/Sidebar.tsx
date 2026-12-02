@@ -202,9 +202,14 @@ export const Sidebar: React.FC = () => {
           className="flex items-center space-x-2.5 cursor-pointer hover:opacity-85 transition group"
           title="Zum Dashboard"
         >
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-black text-xs shadow-md shadow-sky-500/20 group-hover:scale-105 transition-transform duration-200">
-            {tenant?.branding?.brand_name?.[0] || 'L'}
-          </div>
+          {tenant?.branding?.brand_name && tenant.branding.brand_name !== 'Linkora' ? (
+            <div className="w-8 h-8 rounded-xl bg-[#0B6FC4] flex items-center justify-center text-white font-black text-xs">
+              {tenant.branding.brand_name[0]}
+            </div>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/brand/linkora-mark.png" alt="" className="w-8 h-8" width={32} height={32} />
+          )}
           <div className="flex flex-col">
             <span className="font-bold text-slate-900 text-sm tracking-tight truncate max-w-[130px]">
               {tenant?.branding?.brand_name || 'Linkora'}

@@ -19,18 +19,12 @@ function prefillContact(detail: { postalCode?: string; product?: string; message
   document.getElementById('kontakt')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function Logo({ inverted = false }: { inverted?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-2.5">
-      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-        <rect width="30" height="30" rx="8" fill={inverted ? '#ffffff' : '#2350E6'} />
-        <circle cx="10" cy="15" r="3.4" fill="none" stroke={inverted ? '#2350E6' : '#ffffff'} strokeWidth="2.4" />
-        <circle cx="20" cy="15" r="3.4" fill={inverted ? '#2350E6' : '#ffffff'} />
-        <path d="M13.4 15h3.2" stroke={inverted ? '#2350E6' : '#ffffff'} strokeWidth="2.4" strokeLinecap="round" />
-      </svg>
-      <span className={`text-[19px] font-bold tracking-[-0.02em] ${inverted ? 'text-white' : 'text-[var(--ink)]'}`}>Linkora</span>
-    </span>
-  );
+function Logo({ inverted = false, full = false }: { inverted?: boolean; full?: boolean }) {
+  const src = full
+    ? inverted ? '/brand/linkora-logo-full-white.png' : '/brand/linkora-logo-full.png'
+    : inverted ? '/brand/linkora-logo-white.png' : '/brand/linkora-logo.png';
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="Linkora" className={full ? 'h-[64px] w-auto' : 'h-10 w-auto'} width={full ? 237 : 157} height={full ? 64 : 40} />;
 }
 
 /* ------------------------------------------------------------------ Header */
@@ -273,7 +267,7 @@ export default function HomePage({ fontClass }: { fontClass: string }) {
         <section id="gebiet" className="scroll-mt-16 border-y border-[var(--line)]">
           <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28 grid lg:grid-cols-12 gap-12 items-center">
             <div className="lg:col-span-6 order-2 lg:order-1">
-              <GermanyMap selected={states} onToggle={toggleState} className="w-full max-w-[460px] mx-auto h-auto drop-shadow-[0_20px_30px_rgba(15,30,61,0.12)]" />
+              <GermanyMap selected={states} onToggle={toggleState} className="w-full max-w-[460px] mx-auto h-auto drop-shadow-[0_20px_30px_rgba(16,42,77,0.12)]" />
               <p className="mt-3 text-center text-[11.5px] text-[var(--ink-soft)]">{c.map.credit}</p>
             </div>
             <div className="lg:col-span-6 order-1 lg:order-2">
@@ -464,7 +458,7 @@ export default function HomePage({ fontClass }: { fontClass: string }) {
       <footer className={`${s.darkField} text-white`}>
         <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 grid gap-10 md:grid-cols-12">
           <div className="md:col-span-5">
-            <Logo inverted />
+            <Logo inverted full />
             <p className="mt-4 text-[15px] text-white/70 max-w-[36ch]">{c.footer.tagline}</p>
             <a href="#gebiet" className="mt-6 inline-block rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] px-4 py-2.5 text-[15px] font-semibold">
               {c.nav.cta}

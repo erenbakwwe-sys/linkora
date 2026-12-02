@@ -23,16 +23,9 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({ brandName = 'Linkora' }) =
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 text-slate-900 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center space-x-3 group">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white font-extrabold text-lg shadow-md group-hover:scale-105 transition-transform">
-            {brandName[0]}
-          </div>
-          <div className="flex flex-col">
-            <span className="font-extrabold text-xl tracking-tight text-slate-950">{brandName}</span>
-            <span className="text-[10px] text-sky-600 font-semibold tracking-wider uppercase -mt-1">
-              {navText.leadBankTag}
-            </span>
-          </div>
+        <Link href="/" className="flex items-center group" aria-label={brandName}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/linkora-logo.png" alt={brandName} className="h-9 w-auto" width={141} height={36} />
         </Link>
 
         {/* Desktop Navigation Links */}

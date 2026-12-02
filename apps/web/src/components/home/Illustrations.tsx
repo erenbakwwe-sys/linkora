@@ -1,10 +1,10 @@
 import React from 'react';
 
-/** Flat product scenes in the Linkora palette (ink #0F1E3D, blue #2350E6, wash #EAF0FF). */
-const INK = '#0F1E3D';
-const BLUE = '#2350E6';
-const WASH = '#EAF0FF';
-const MID = '#B9C8F5';
+/** Flat product scenes in the Linkora palette (ink #102A4D, blue #0B6FC4, wash #E8F3FC). */
+const INK = '#102A4D';
+const BLUE = '#0B6FC4';
+const WASH = '#E8F3FC';
+const MID = '#B5D3EE';
 const SUN = '#FFC94D';
 
 type P = { className?: string };
@@ -19,10 +19,10 @@ export function StairliftScene({ className }: P) {
   return (
     <Svg className={className}>
       <rect width="320" height="200" fill={WASH} />
-      <rect x="0" y="168" width="320" height="32" fill="#DCE5FB" />
+      <rect x="0" y="168" width="320" height="32" fill="#D6E7F7" />
       {/* staircase */}
       {steps.map((_, i) => (
-        <rect key={i} x={70 + i * 26} y={168 - (i + 1) * 18} width={26 * (7 - i) + 40} height="18" fill={i % 2 ? '#FFFFFF' : '#F4F7FF'} stroke={MID} />
+        <rect key={i} x={70 + i * 26} y={168 - (i + 1) * 18} width={26 * (7 - i) + 40} height="18" fill={i % 2 ? '#FFFFFF' : '#F3F8FD'} stroke={MID} />
       ))}
       {/* rail */}
       <path d="M64 162 L246 36" stroke={INK} strokeWidth="5" strokeLinecap="round" />
@@ -51,14 +51,14 @@ export function SolarScene({ className }: P) {
     <Svg className={className}>
       <rect width="320" height="200" fill={WASH} />
       <circle cx="262" cy="46" r="22" fill={SUN} />
-      <rect x="0" y="176" width="320" height="24" fill="#DCE5FB" />
+      <rect x="0" y="176" width="320" height="24" fill="#D6E7F7" />
       {/* house */}
       <rect x="70" y="104" width="170" height="72" fill="#FFFFFF" stroke={MID} />
       <path d="M52 108 L155 44 L258 108 Z" fill={INK} />
       {/* panels on roof */}
       <g transform="matrix(1 0 -0.62 0.62 0 0)">
         {cells.map(([r, c]) => (
-          <rect key={`${r}-${c}`} x={205 + c * 21} y={106 + r * 22} width="19" height="20" fill={BLUE} stroke="#7F9BF2" strokeWidth="1" />
+          <rect key={`${r}-${c}`} x={205 + c * 21} y={106 + r * 22} width="19" height="20" fill={BLUE} stroke="#6FB3EA" strokeWidth="1" />
         ))}
       </g>
       {/* windows & door */}
@@ -75,9 +75,9 @@ export function HeatPumpScene({ className }: P) {
       <rect width="320" height="200" fill={WASH} />
       {/* wall with siding */}
       {Array.from({ length: 9 }).map((_, i) => (
-        <rect key={i} x="0" y={i * 20} width="320" height="20" fill={i % 2 ? '#F7F9FF' : '#FFFFFF'} />
+        <rect key={i} x="0" y={i * 20} width="320" height="20" fill={i % 2 ? '#F6FAFE' : '#FFFFFF'} />
       ))}
-      <rect x="0" y="170" width="320" height="30" fill="#DCE5FB" />
+      <rect x="0" y="170" width="320" height="30" fill="#D6E7F7" />
       <rect x="28" y="40" width="62" height="78" fill={WASH} stroke={MID} />
       <path d="M59 40 V118 M28 79 H90" stroke={MID} />
       {/* outdoor unit */}
@@ -104,12 +104,12 @@ export function BathScene({ className }: P) {
       {/* tiles */}
       {Array.from({ length: 6 }).map((_, r) =>
         Array.from({ length: 12 }).map((__, c) => (
-          <rect key={`${r}-${c}`} x={c * 28} y={r * 28} width="27" height="27" fill={(r + c) % 5 === 0 ? '#E2EAFE' : WASH} />
+          <rect key={`${r}-${c}`} x={c * 28} y={r * 28} width="27" height="27" fill={(r + c) % 5 === 0 ? '#DCEDFA' : WASH} />
         )),
       )}
-      <rect x="0" y="168" width="320" height="32" fill="#DCE5FB" />
+      <rect x="0" y="168" width="320" height="32" fill="#D6E7F7" />
       {/* walk-in shower glass */}
-      <rect x="168" y="36" width="96" height="132" fill="#CFDCFB" opacity="0.55" stroke={MID} strokeWidth="2" />
+      <rect x="168" y="36" width="96" height="132" fill="#CFE5F7" opacity="0.55" stroke={MID} strokeWidth="2" />
       <path d="M190 48 L214 160" stroke="#FFFFFF" strokeWidth="4" opacity="0.8" />
       {/* rain shower */}
       <path d="M268 24 V40 H232" stroke={INK} strokeWidth="4" fill="none" />
@@ -149,7 +149,7 @@ export function EmergencyScene({ className }: P) {
       <circle cx="244" cy="161" r="6" fill="#3FC48A" />
       <rect x="258" y="156" width="24" height="4" rx="2" fill={MID} />
       <rect x="258" y="164" width="16" height="4" rx="2" fill={MID} />
-      <rect x="0" y="176" width="320" height="24" fill="#DCE5FB" />
+      <rect x="0" y="176" width="320" height="24" fill="#D6E7F7" />
     </Svg>
   );
 }
@@ -158,7 +158,7 @@ export function ScooterScene({ className }: P) {
   return (
     <Svg className={className}>
       <rect width="320" height="200" fill={WASH} />
-      <rect x="0" y="164" width="320" height="36" fill="#DCE5FB" />
+      <rect x="0" y="164" width="320" height="36" fill="#D6E7F7" />
       <path d="M0 164 H320" stroke={MID} strokeWidth="2" />
       {/* body */}
       <path d="M86 140 H222 L238 120 H120 Z" fill={BLUE} />

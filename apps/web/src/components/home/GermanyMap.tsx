@@ -49,8 +49,8 @@ export function GermanyMap({ selected, onToggle, className }: Props) {
             }}
             onMouseEnter={() => setHover(l.id)}
             onMouseLeave={() => setHover(null)}
-            className="cursor-pointer outline-none focus-visible:[stroke:#0F1E3D] focus-visible:[stroke-width:3]"
-            fill={on ? '#2350E6' : hot ? '#C9D6FB' : '#E3EAF8'}
+            className="cursor-pointer outline-none focus-visible:[stroke:#102A4D] focus-visible:[stroke-width:3]"
+            fill={on ? '#0B6FC4' : hot ? '#BFDDF5' : '#DDEAF6'}
             stroke="#FFFFFF"
             strokeWidth={1.5}
             style={{ transition: 'fill 120ms ease-out' }}

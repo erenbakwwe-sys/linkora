@@ -105,6 +105,37 @@ export default function CashIncomePage() {
         </div>
       </div>
 
+      {/* Average commission per provisioned sale */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <div className="flex items-center gap-2">
+          <TrendingUp className="w-4 h-4 text-emerald-600" />
+          <h2 className="text-sm font-bold text-slate-900">Durchschnitt pro Verkauf</h2>
+        </div>
+        {data?.salesCount > 0 ? (
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3 sm:gap-4">
+            <div>
+              <div className="text-xs font-semibold text-slate-500 uppercase">Provision gesamt</div>
+              <div className="text-3xl font-extrabold text-slate-900 tabular-nums">{eur(data.salesTotalEur)} €</div>
+            </div>
+            <div className="hidden sm:block text-3xl text-slate-400 font-semibold">÷</div>
+            <div>
+              <div className="text-xs font-semibold text-slate-500 uppercase">Provisionierte Verkäufe</div>
+              <div className="text-3xl font-extrabold text-slate-900 tabular-nums">{data.salesCount}</div>
+            </div>
+            <div className="hidden sm:block text-3xl text-slate-400 font-semibold">=</div>
+            <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-4 py-3">
+              <div className="text-xs font-semibold text-emerald-800 uppercase">Ø pro Kunde</div>
+              <div className="text-3xl font-extrabold text-emerald-700 tabular-nums">{eur(data.averagePerSaleEur)} €</div>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500">Noch keine provisionierten Verkäufe.</p>
+        )}
+        <p className="mt-3 text-[11px] text-slate-400">
+          Bestätigte und bezahlte Vergütungen (Aroundhome über VIP Call und Lead-Verkäufe), geteilt durch die Anzahl der Verkäufe.
+        </p>
+      </div>
+
       {/* Income Entries Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b bg-slate-50/50 flex items-center justify-between">

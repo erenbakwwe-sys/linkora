@@ -21,6 +21,78 @@ export class DashboardService {
     private agentState: AgentStateService,
   ) {}
 
+  /**
+   * Notification feed for the bell: Aroundhome/VIP Call status changes, failed
+   * deliveries, QC decisions and new leads that did not come from a CSV import.
+   * `since` (ISO time the user last opened the bell) drives the unread count.
+   */
+  async getNotifications(tenantId: string, since?: string, limit = 30) {
+    const sinceDate = since && !isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
+    const where = `e.tenant_id = $1
+        AND (
+          e.event_type IN ('AROUNDHOME_STATUS', 'AROUNDHOME_DELIVERY_FAILED', 'LEAD_QC_APPROVED', 'LEAD_QC_REJECTED')
+          OR (e.event_type = 'LEAD_CREATED' AND l.batch_id IS NULL)
+        )`;
+    const [rows, unread] = await Promise.all([
+      this.db.query(
+        `SELECT e.id, e.lead_id, e.event_type, e.payload, e.created_at, l.first_name, l.last_name
+           FROM lead_events e JOIN leads l ON l.id = e.lead_id
+          WHERE ${where}
+          ORDER BY e.created_at DESC
+          LIMIT $2`,
+        [tenantId, Math.min(Math.max(limit, 1), 100)],
+      ),
+      this.db.query(
+        `SELECT COUNT(*)::int AS n FROM (
+           SELECT 1 FROM lead_events e JOIN leads l ON l.id = e.lead_id
+            WHERE ${where} AND ($2::timestamptz IS NULL OR e.created_at > $2::timestamptz)
+            LIMIT 100) x`,
+        [tenantId, sinceDate],
+      ),
+    ]);
+    return {
+      unread: unread.rows[0]?.n ?? 0,
+      items: rows.rows.map((r: any) => describeNotification(r)),
+    };
+  }
+
+  /**
+   * Counters for leads handed to Aroundhome (VIP Call), by the latest partner status:
+   * sold (approved/paid), storno (rejected), Rückfrage (returned) and still in review.
+   */
+  async getPartnerStats(tenantId: string) {
+    const res = await this.db.query(
+      `WITH d AS (
+         SELECT lower(COALESCE(
+                  extra_data->'aroundhomeDelivery'->'partner'->>'code',
+                  extra_data->'aroundhomeDelivery'->'response'->'lead'->'status'->>'code', '')) AS code,
+                CASE WHEN COALESCE(extra_data->'aroundhomeDelivery'->'partner'->'money'->>'amount', '') ~ '^[0-9]+(\\.[0-9]+)?$'
+                     THEN (extra_data->'aroundhomeDelivery'->'partner'->'money'->>'amount')::numeric ELSE 0 END AS amount
+           FROM leads
+          WHERE tenant_id = $1 AND extra_data->'aroundhomeDelivery'->>'ok' = 'true')
+       SELECT COUNT(*)::int AS sent,
+              COUNT(*) FILTER (WHERE code IN ('approved', 'accepted', 'paid', 'sold'))::int AS sold,
+              COUNT(*) FILTER (WHERE code IN ('rejected', 'qc_rejected', 'storno', 'duplicate'))::int AS storno,
+              COUNT(*) FILTER (WHERE code IN ('returned', 'qc_returned'))::int AS returned,
+              COALESCE(SUM(amount) FILTER (WHERE code IN ('approved', 'accepted', 'paid', 'sold')), 0)::float AS sold_eur
+         FROM d`,
+      [tenantId],
+    );
+    const r = res.rows[0] || {};
+    const sent = Number(r.sent) || 0;
+    const sold = Number(r.sold) || 0;
+    const storno = Number(r.storno) || 0;
+    const returned = Number(r.returned) || 0;
+    return {
+      sent,
+      routed: Math.max(0, sent - sold - storno - returned),
+      sold,
+      storno,
+      returned,
+      soldEur: Math.round((Number(r.sold_eur) || 0) * 100) / 100,
+    };
+  }
+
   /** Real figures from the database (no demo defaults). */
   async getStats(tenantId: string) {
     const leads = await this.db.query(
@@ -166,3 +238,57 @@ export class DashboardService {
   }
 }
 
+
+export interface NotificationItem {
+  id: string;
+  leadId: string;
+  type: string;
+  tone: 'success' | 'danger' | 'warning' | 'info';
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
+const STORNO_CODES = new Set(['rejected', 'qc_rejected', 'storno', 'duplicate', 'cancelled']);
+const SOLD_CODES = new Set(['approved', 'accepted', 'paid', 'sold']);
+
+export function describeNotification(r: any): NotificationItem {
+  const name = [r.first_name, r.last_name].filter(Boolean).join(' ').trim() || 'Lead';
+  const p = (typeof r.payload === 'string' ? safeJson(r.payload) : r.payload) || {};
+  const base = {
+    id: r.id,
+    leadId: r.lead_id,
+    type: r.event_type,
+    createdAt: new Date(r.created_at).toISOString(),
+  };
+  switch (r.event_type) {
+    case 'AROUNDHOME_STATUS': {
+      const code = String(p.code || '').toLowerCase();
+      const amount = Number(p.money?.amount);
+      const money = Number.isFinite(amount) && amount > 0 ? ` · ${amount.toFixed(2).replace('.', ',')} €` : '';
+      const tone = SOLD_CODES.has(code) ? 'success' : STORNO_CODES.has(code) ? 'danger' : code.includes('return') ? 'warning' : 'info';
+      return {
+        ...base,
+        tone,
+        title: `Aroundhome: ${p.label || p.code || 'Statusänderung'}`,
+        body: `${name}${p.reason ? ` – ${p.reason}` : ''}${money}`,
+      };
+    }
+    case 'AROUNDHOME_DELIVERY_FAILED':
+      return { ...base, tone: 'danger', title: 'Übermittlung an Aroundhome fehlgeschlagen', body: name };
+    case 'LEAD_QC_APPROVED':
+      return { ...base, tone: 'success', title: 'QC bestätigt', body: name };
+    case 'LEAD_QC_REJECTED':
+      return { ...base, tone: 'danger', title: 'QC abgelehnt', body: name };
+    default:
+      return { ...base, tone: 'info', title: 'Neuer Lead', body: `${name}${p.source ? ` · ${p.source}` : ''}` };
+  }
+}
+
+function safeJson(s: string) {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return {};
+  }
+}

@@ -20,6 +20,16 @@ export class DashboardController {
     return this.dashboardService.getLeaderboard(req.user.tenantId, req.user.sub);
   }
 
+  @Get('notifications')
+  getNotifications(@Req() req: any, @Query('since') since?: string) {
+    return this.dashboardService.getNotifications(req.user.tenantId, since);
+  }
+
+  @Get('partner-stats')
+  getPartnerStats(@Req() req: any) {
+    return this.dashboardService.getPartnerStats(req.user.tenantId);
+  }
+
   @Get('wallboard')
   getWallboard(@Req() req: any) {
     return this.dashboardService.getWallboard(req.user.tenantId);

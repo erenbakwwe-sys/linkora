@@ -203,8 +203,19 @@ export default function LeadsPage() {
       .catch(() => {});
   }, []);
 
+  // Aroundhome (VIP Call) counters for the whole tenant, independent of the list filter
+  const [partnerStats, setPartnerStats] = useState<{
+    sent: number; routed: number; sold: number; storno: number; returned: number; soldEur: number;
+  } | null>(null);
+  const fetchPartnerStats = () =>
+    fetch('/api/v1/dashboard/partner-stats', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && typeof d.sent === 'number' && setPartnerStats(d))
+      .catch(() => {});
+
   const fetchLeads = async () => {
     setLoading(true);
+    fetchPartnerStats();
     try {
       const params = new URLSearchParams();
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
@@ -290,6 +301,18 @@ export default function LeadsPage() {
       setDetailLoading(false);
     }
   };
+
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('lead');
+    if (fromUrl) openDrawer(fromUrl);
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id) openDrawer(id);
+    };
+    window.addEventListener('linkora:open-lead', onOpen);
+    return () => window.removeEventListener('linkora:open-lead', onOpen);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const describeErrors = (errors?: Record<string, string>) =>
     errors ? Object.values(errors).join(', ') : '';
@@ -462,6 +485,32 @@ export default function LeadsPage() {
             </button>
           </div>
         </div>
+
+        {partnerStats && partnerStats.sent > 0 && (
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+              {locale === 'tr' ? `Aroundhome'a gönderilen: ${partnerStats.sent}` : `An Aroundhome gesendet: ${partnerStats.sent}`}
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                { key: 'routed', label: 'Geroutet', hint: locale === 'tr' ? 'VIP Call kontrolünde' : 'In Prüfung bei VIP Call', value: partnerStats.routed, cls: 'text-sky-700', bar: 'bg-sky-500' },
+                { key: 'sold', label: 'Verkauft', hint: partnerStats.soldEur > 0 ? `${partnerStats.soldEur.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} € ${locale === 'tr' ? 'provizyon' : 'Provision'}` : (locale === 'tr' ? 'Onaylandı / ödendi' : 'Bestätigt / bezahlt'), value: partnerStats.sold, cls: 'text-emerald-700', bar: 'bg-emerald-500' },
+                { key: 'storno', label: 'Storno', hint: locale === 'tr' ? 'Reddedildi' : 'Abgelehnt', value: partnerStats.storno, cls: 'text-rose-700', bar: 'bg-rose-500' },
+                { key: 'returned', label: 'Rückfrage', hint: locale === 'tr' ? 'Geri gönderildi' : 'Zurückgegeben', value: partnerStats.returned, cls: 'text-amber-700', bar: 'bg-amber-500' },
+              ].map((c) => (
+                <div key={c.key} className="relative overflow-hidden bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+                  <span className={`absolute left-0 top-0 h-full w-1 ${c.bar}`} />
+                  <div className="text-xs font-semibold text-slate-500">{c.label}</div>
+                  <div className={`text-4xl font-extrabold leading-tight tabular-nums ${c.cls}`}>{c.value}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {c.hint}
+                    {partnerStats.sent > 0 && <span className="text-slate-400"> · {Math.round((c.value / partnerStats.sent) * 100)} %</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {pendingPartnerLeads.length > 0 && !bulkProgress && (
           <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 text-xs shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">

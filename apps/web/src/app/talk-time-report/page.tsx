@@ -47,7 +47,7 @@ export default function TalkTimeReportPage() {
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase">Reine Sprechzeit</span>
             <div className="text-2xl font-extrabold text-slate-900">
-              {data?.summary?.totalTalkTimeHours || 6.58} Std.
+              {data?.summary?.totalTalkTimeHours ?? 0} Std.
             </div>
           </div>
         </div>
@@ -59,7 +59,7 @@ export default function TalkTimeReportPage() {
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase">Nachbearbeitung (ACW)</span>
             <div className="text-2xl font-extrabold text-slate-900">
-              {data?.summary?.totalWrapTimeHours || 1.45} Std.
+              {data?.summary?.totalWrapTimeHours ?? 0} Std.
             </div>
           </div>
         </div>
@@ -71,7 +71,7 @@ export default function TalkTimeReportPage() {
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase">Pausenzeiten</span>
             <div className="text-2xl font-extrabold text-slate-900">
-              {data?.summary?.totalPauseTimeHours || 1.2} Std.
+              {data?.summary?.totalPauseTimeHours ?? 0} Std.
             </div>
           </div>
         </div>

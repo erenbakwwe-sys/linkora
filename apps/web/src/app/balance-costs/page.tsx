@@ -209,11 +209,11 @@ export default function BalanceCostsPage() {
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
             </div>
             <div className="text-3xl font-extrabold text-slate-950 font-mono tracking-tight">
-              €{balanceData?.balanceEur?.toFixed(2) || '1.450,50'}
+              €{(balanceData?.balanceEur ?? 0).toFixed(2)}
             </div>
             <div className="text-xs text-slate-500 flex items-center justify-between pt-3 border-t border-slate-100">
               <span>Kreditlinie (Dispo):</span>
-              <strong className="text-slate-900 font-bold">€{balanceData?.creditLimitEur?.toFixed(2) || '500,00'}</strong>
+              <strong className="text-slate-900 font-bold">€{(balanceData?.creditLimitEur ?? 0).toFixed(2)}</strong>
             </div>
           </div>
 
@@ -231,11 +231,11 @@ export default function BalanceCostsPage() {
           <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-sm space-y-3">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Verbrauch heute</span>
             <div className="text-3xl font-extrabold text-slate-900 font-mono tracking-tight">
-              €{balanceData?.usageStats?.costTodayEur?.toFixed(2) || '7.36'}
+              €{(balanceData?.usageStats?.costTodayEur ?? 0).toFixed(2)}
             </div>
             <div className="text-xs text-slate-500 flex items-center justify-between pt-3 border-t border-slate-100">
               <span>Gewählte Minuten heute:</span>
-              <strong className="text-slate-900 font-bold">{balanceData?.usageStats?.dialedMinutesToday || 184} Min.</strong>
+              <strong className="text-slate-900 font-bold">{balanceData?.usageStats?.dialedMinutesToday ?? 0} Min.</strong>
             </div>
           </div>
         </div>

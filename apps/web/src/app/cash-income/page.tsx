@@ -13,8 +13,29 @@ import {
   Building,
 } from 'lucide-react';
 
+const eur = (n?: number) =>
+  (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  PAID: { label: 'Bezahlt', cls: 'bg-emerald-100 text-emerald-800' },
+  APPROVED: { label: 'Bestätigt – offen', cls: 'bg-amber-100 text-amber-800' },
+};
+
 export default function CashIncomePage() {
   const [data, setData] = useState<any>(null);
+
+  const exportCsv = () => {
+    const rows = [['Quelle', 'Datum', 'Betrag EUR', 'Status', 'Fällig'], ...(data?.incomeEntries || []).map((e: any) => [
+      e.source, e.date, Number(e.amount).toFixed(2).replace('.', ','), STATUS[e.status]?.label || e.status, e.dueMonth || '',
+    ])];
+    const csv = rows.map((r: any[]) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kasa-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     fetch('/api/finances/kasa')
@@ -39,9 +60,13 @@ export default function CashIncomePage() {
           </p>
         </div>
 
-        <button className="px-3.5 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm">
+        <button
+          onClick={exportCsv}
+          disabled={!data?.incomeEntries?.length}
+          className="px-3.5 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold rounded-lg flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+        >
           <Download className="w-3.5 h-3.5" />
-          Finanzbericht (PDF/CSV)
+          Export (CSV)
         </button>
       </div>
 
@@ -50,7 +75,7 @@ export default function CashIncomePage() {
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase">Realisierte Einnahmen</span>
           <div className="text-2xl font-extrabold text-slate-900 mt-1">
-            €{data?.totalRealizedIncomeEur?.toLocaleString('de-DE') || '24.850,00'}
+            {eur(data?.totalRealizedIncomeEur)} €
           </div>
           <span className="text-[11px] text-emerald-600 font-semibold mt-1 block">Zahlungseingänge gesamt</span>
         </div>
@@ -58,23 +83,23 @@ export default function CashIncomePage() {
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase">Offen (fällig) €</span>
           <div className="text-2xl font-extrabold text-amber-600 mt-1">
-            €{data?.offenFälligEur?.toLocaleString('de-DE') || '8.450,00'}
+            {eur(data?.offenFälligEur)} €
           </div>
-          <span className="text-[11px] text-amber-700 mt-1 block">Fällige Abnehmer-Abrechnungen</span>
+          <span className="text-[11px] text-amber-700 mt-1 block">Bestätigt, noch nicht bezahlt</span>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase">Nächster Monat €</span>
           <div className="text-2xl font-extrabold text-teal-600 mt-1">
-            €{data?.naechsterMonatEur?.toLocaleString('de-DE') || '14.200,00'}
+            {eur(data?.naechsterMonatEur)} €
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">Erwartete Pipeline-Erlöse</span>
+          <span className="text-[11px] text-slate-400 mt-1 block">Im nächsten Monat fällig</span>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <span className="text-xs font-semibold text-slate-500 uppercase">Partner-Provisionen</span>
           <div className="text-2xl font-extrabold text-indigo-600 mt-1">
-            €{data?.totalCommissionsPaidEur?.toLocaleString('de-DE') || '6.200,00'}
+            {eur(data?.totalCommissionsPaidEur)} €
           </div>
           <span className="text-[11px] text-slate-400 mt-1 block">Ausbezahlte Vermittlungsvergütung</span>
         </div>
@@ -103,15 +128,23 @@ export default function CashIncomePage() {
                   <td className="py-3.5 px-4 font-bold text-slate-900">{entry.source}</td>
                   <td className="py-3.5 px-4 text-xs text-slate-500">{entry.date}</td>
                   <td className="py-3.5 px-4 text-emerald-700 font-mono font-bold">
-                    +€{entry.amount.toFixed(2)}
+                    +{eur(entry.amount)} €
                   </td>
                   <td className="py-3.5 px-4">
-                    <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
-                      Bezahlt
+                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${STATUS[entry.status]?.cls || 'bg-slate-100 text-slate-700'}`}>
+                      {STATUS[entry.status]?.label || entry.status}
                     </span>
+                    {entry.dueMonth && entry.status !== 'PAID' && (
+                      <span className="ml-2 text-[11px] text-slate-500">fällig {entry.dueMonth}</span>
+                    )}
                   </td>
                 </tr>
               ))}
+              {data && !data.incomeEntries?.length && (
+                <tr>
+                  <td colSpan={4} className="py-8 text-center text-xs text-slate-400">Noch keine Einnahmen.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

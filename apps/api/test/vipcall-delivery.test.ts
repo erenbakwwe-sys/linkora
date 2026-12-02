@@ -196,7 +196,7 @@ describe('VIP Call status webhook', () => {
   });
 
   it('maps VIP Call codes to lead statuses (unknown codes change nothing)', () => {
-    expect(vipCallToLeadStatus('approved')).toBe('CONFIRMED');
+    expect(vipCallToLeadStatus('approved')).toBe('SOLD');
     expect(vipCallToLeadStatus('qc_rejected')).toBe('STORNO');
     expect(vipCallToLeadStatus('returned')).toBe('RETURNED');
     expect(vipCallToLeadStatus('qc_pending')).toBeNull();

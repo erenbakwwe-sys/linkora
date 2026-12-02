@@ -3,22 +3,22 @@ import { buildVipCallPayload } from '../src/modules/marketplace/vipcall.payload.
 
 const current = {
   first_name: 'Peter',
-  last_name: 'Wostry',
+  last_name: 'Beispiel',
   email: null,
-  phone_e164: '+491723536987',
-  street: 'Arthur-Thiermann-Str.',
+  phone_e164: '+491700000001',
+  street: 'Musterweg',
   house_number: '34',
-  postal_code: '01796',
-  city: 'Pirna',
+  postal_code: '10115',
+  city: 'Berlin',
   extra_data: { hyperion: { zeitrahmen: 'SPAETER', haustyp: 'Einfamilienhaus', pflegegrad: 'KEIN' } },
 };
 
 describe('Lead bearbeiten (planLeadEdit)', () => {
   it('sets a missing e-mail and records the change', () => {
-    const p = planLeadEdit(current, { email: '  Peter.Wostry@Example.de ' });
+    const p = planLeadEdit(current, { email: '  Peter.Beispiel@Example.de ' });
     expect(p.errors).toEqual({});
-    expect(p.columns).toEqual({ email: 'peter.wostry@example.de' });
-    expect(p.changes.email).toEqual({ from: null, to: 'peter.wostry@example.de' });
+    expect(p.columns).toEqual({ email: 'peter.beispiel@example.de' });
+    expect(p.changes.email).toEqual({ from: null, to: 'peter.beispiel@example.de' });
   });
 
   it('rejects invalid input instead of saving it', () => {
@@ -42,7 +42,7 @@ describe('Lead bearbeiten (planLeadEdit)', () => {
   });
 
   it('changes questionnaire answers and ignores unchanged values', () => {
-    const p = planLeadEdit(current, { city: 'Pirna', answers: { zeitrahmen: 'M7_12', haustyp: 'Einfamilienhaus', etagen: '2' } });
+    const p = planLeadEdit(current, { city: 'Berlin', answers: { zeitrahmen: 'M7_12', haustyp: 'Einfamilienhaus', etagen: '2' } });
     expect(p.columns).toEqual({});
     expect(p.answers).toEqual({ zeitrahmen: 'M7_12', etagen: 2 });
     expect(Object.keys(p.changes).sort()).toEqual(['answers.etagen', 'answers.zeitrahmen']);
@@ -53,12 +53,12 @@ describe('Lead bearbeiten (planLeadEdit)', () => {
       id: '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543',
       project_slug: 'treppenlift',
       first_name: 'Peter',
-      last_name: 'Wostry',
-      phone_e164: '+491723536987',
-      street: 'Arthur-Thiermann-Str.',
+      last_name: 'Beispiel',
+      phone_e164: '+491700000001',
+      street: 'Musterweg',
       house_number: '34',
-      postal_code: '01796',
-      city: 'Pirna',
+      postal_code: '10115',
+      city: 'Berlin',
       consent_verified: true,
       extra_data: { hyperion: { zeitrahmen: 'M12_PLUS' } },
     };
@@ -76,12 +76,12 @@ describe('Lead bearbeiten (planLeadEdit)', () => {
       id: '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543',
       project_slug: 'treppenlift',
       first_name: 'Peter',
-      last_name: 'Wostry',
-      phone_e164: '+491723536987',
-      street: 'Arthur-Thiermann-Str.',
+      last_name: 'Beispiel',
+      phone_e164: '+491700000001',
+      street: 'Musterweg',
       house_number: '34',
-      postal_code: '01796',
-      city: 'Pirna',
+      postal_code: '10115',
+      city: 'Berlin',
       consent_verified: true,
       extra_data: { hyperion: { nutzergewicht: 92 } },
     };

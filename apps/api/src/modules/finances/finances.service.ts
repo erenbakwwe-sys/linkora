@@ -67,14 +67,15 @@ export class FinancesService {
   // ---------------------------------------------------------------- Cash / income
   public async getKasaIncome(tenantId: string) {
     if (!this.useDb) {
-      return { totalRealizedIncomeEur: 0, totalCommissionsPaidEur: 0, offenFälligEur: 0, naechsterMonatEur: 0, incomeEntries: [] };
+      return { salesCount: 0, salesTotalEur: 0, averagePerSaleEur: 0, totalRealizedIncomeEur: 0, totalCommissionsPaidEur: 0, offenFälligEur: 0, naechsterMonatEur: 0, incomeEntries: [] };
     }
     const sums = await this.db.query(
       `SELECT
          COALESCE((SELECT SUM(sale_price) FROM lead_sales WHERE tenant_id = $1 AND status = 'COMPLETED' AND return_status <> 'APPROVED'), 0)::float AS realized,
          COALESCE((SELECT SUM(total_amount) FROM invoices WHERE tenant_id = $1 AND status NOT IN ('PAID', 'CANCELLED')), 0)::float AS open_due,
          COALESCE((SELECT SUM(sale_price) FROM lead_sales WHERE tenant_id = $1 AND status = 'COMPLETED'
-                     AND sold_at >= date_trunc('month', NOW())), 0)::float AS next_month`,
+                     AND sold_at >= date_trunc('month', NOW())), 0)::float AS next_month,
+         (SELECT COUNT(*) FROM lead_sales WHERE tenant_id = $1 AND status = 'COMPLETED' AND return_status <> 'APPROVED')::int AS sale_count`,
       [tenantId],
     );
     const entries = await this.db.query(
@@ -123,7 +124,13 @@ export class FinancesService {
 
     const r = sums.rows[0] || {};
     const round = (n: number) => Math.round(n * 100) / 100;
+    // Average commission per provisioned sale (Aroundhome approved/paid + completed lead sales)
+    const salesCount = vipEntries.length + (Number(r.sale_count) || 0);
+    const salesTotalEur = round(vipPaid + vipDue + Number(r.realized || 0));
     return {
+      salesCount,
+      salesTotalEur,
+      averagePerSaleEur: salesCount > 0 ? round(salesTotalEur / salesCount) : 0,
       totalRealizedIncomeEur: round(Number(r.realized || 0) + vipPaid),
       totalCommissionsPaidEur: 0,
       offenFälligEur: round(Number(r.open_due || 0) + vipDue),

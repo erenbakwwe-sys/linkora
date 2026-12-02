@@ -16,15 +16,15 @@ const ROWS: { name: string; product: string; plz: string; st: 'call' | 'qc' | 'o
 ];
 const STATUS_STYLE: Record<string, string> = {
   call: 'bg-[#FFF4D6] text-[#8A5A00]',
-  qc: 'bg-[#EAF0FF] text-[#1A3DB8]',
+  qc: 'bg-[#E8F3FC] text-[#0A5AA0]',
   ok: 'bg-[#E5F4EC] text-[#0E6E48]',
-  sent: 'bg-[#0F1E3D] text-white',
+  sent: 'bg-[#102A4D] text-white',
 };
 
 export function PanelMockup({ c }: { c: HomeCopy }) {
   const nav = [LayoutGrid, Users, PhoneCall, ShieldCheck, Send, BarChart3];
   return (
-    <div className="rounded-[12px] bg-white shadow-[0_30px_60px_-30px_rgba(15,30,61,0.55)] ring-1 ring-black/5 overflow-hidden text-[var(--ink)]">
+    <div className="rounded-[12px] bg-white shadow-[0_30px_60px_-30px_rgba(16,42,77,0.55)] ring-1 ring-black/5 overflow-hidden text-[var(--ink)]">
       {/* window bar */}
       <div className="flex items-center gap-1.5 px-4 h-9 bg-[#F3F6FB] border-b border-[var(--line)]">
         <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F57]" />
@@ -35,7 +35,7 @@ export function PanelMockup({ c }: { c: HomeCopy }) {
       <div className="flex">
         {/* sidebar */}
         <div className="hidden sm:flex flex-col items-center gap-4 w-14 py-4 bg-[var(--ink)]">
-          <span className="h-7 w-7 rounded-md bg-[var(--blue)] grid place-items-center text-white text-[13px] font-bold">L</span>
+          <img src="/brand/linkora-mark.png" alt="" className="h-7 w-7" width={28} height={28} />
           {nav.map((I, i) => (
             <I key={i} className={`w-[18px] h-[18px] ${i === 1 ? 'text-white' : 'text-white/45'}`} />
           ))}
@@ -90,7 +90,7 @@ export function PanelMockup({ c }: { c: HomeCopy }) {
 /** Small floating cards around the panel in the hero. */
 export function LeadFileCard({ c }: { c: HomeCopy }) {
   return (
-    <div className="rounded-[10px] bg-white p-4 shadow-[0_20px_40px_-20px_rgba(15,30,61,0.5)] ring-1 ring-black/5 text-[var(--ink)] w-[230px]">
+    <div className="rounded-[10px] bg-white p-4 shadow-[0_20px_40px_-20px_rgba(16,42,77,0.5)] ring-1 ring-black/5 text-[var(--ink)] w-[230px]">
       <div className="flex items-center justify-between">
         <span className="text-[12px] font-semibold text-[var(--ink-soft)]">{c.live.sheet}</span>
         <span className="rounded border-2 border-[var(--green)] text-[var(--green)] px-1.5 text-[11px] font-bold -rotate-6">{c.live.checked}</span>
@@ -109,7 +109,7 @@ export function LeadFileCard({ c }: { c: HomeCopy }) {
 
 export function FeedbackCard({ c }: { c: HomeCopy }) {
   return (
-    <div className="rounded-[10px] bg-white p-3.5 shadow-[0_20px_40px_-20px_rgba(15,30,61,0.5)] ring-1 ring-black/5 text-[var(--ink)] w-[220px]">
+    <div className="rounded-[10px] bg-white p-3.5 shadow-[0_20px_40px_-20px_rgba(16,42,77,0.5)] ring-1 ring-black/5 text-[var(--ink)] w-[220px]">
       <div className="text-[11.5px] text-[var(--ink-soft)]">{c.panel.feedback}</div>
       <div className="mt-1.5 flex items-center gap-2">
         <span className="h-7 w-7 rounded-full bg-[var(--green-wash)] grid place-items-center">
@@ -145,7 +145,7 @@ export function CallDemo({ c, play }: { c: HomeCopy; play: boolean }) {
   const end = 200 + CALL.length * 650 + 500;
   const anim = (cls: string) => (play ? cls : `${cls} ${s.paused}`);
   return (
-    <figure aria-label={c.live.call} className="grid lg:grid-cols-[1.25fr_1fr] rounded-[14px] overflow-hidden ring-1 ring-black/5 bg-white shadow-[0_30px_60px_-34px_rgba(15,30,61,0.45)]">
+    <figure aria-label={c.live.call} className="grid lg:grid-cols-[1.25fr_1fr] rounded-[14px] overflow-hidden ring-1 ring-black/5 bg-white shadow-[0_30px_60px_-34px_rgba(16,42,77,0.45)]">
       <div className="p-5 sm:p-7">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">

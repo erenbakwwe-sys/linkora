@@ -21,18 +21,16 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({ brandName = 'Linkora
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8 mb-12 stagger-items">
           {/* Brand Col */}
           <div className="col-span-2">
-            <div className="flex items-center space-x-3 mb-3">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-white font-extrabold text-sm shadow-2xs">
-                {brandName[0]}
-              </div>
-              <span className="font-extrabold text-lg tracking-tight text-slate-900">{brandName}</span>
+            <div className="flex items-center mb-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/linkora-logo-full.png" alt={brandName} className="h-14 w-auto" width={207} height={56} />
             </div>
             <p className="text-slate-500 text-xs leading-relaxed max-w-sm mb-4">
               {ft.desc}
             </p>
             <div className="flex items-center space-x-2 text-slate-600">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>{activeLocale === 'tr' ? '%100 KVKK & ISO 27001 Uyumlu · DE Barındırma' : '100% DSGVO & ISO 27001 Konform · DE-Hosting'}</span>
+              <span>{activeLocale === 'tr' ? 'KVKK / DSGVO uyumlu süreçler' : 'DSGVO-konforme Prozesse'}</span>
             </div>
           </div>
 

@@ -1,14 +1,15 @@
 /* Linkora homepage – tokens and the one orchestrated moment (the qualification call in the hero) */
 .page {
-  --ink: #0f1e3d;
-  --ink-soft: #46546f;
-  --blue: #2350e6;
-  --blue-deep: #1a3db8;
-  --blue-wash: #eaf0ff;
+  --ink: #102A4D;
+  --ink-soft: #4A5873;
+  --blue: #0B6FC4;
+  --blue-deep: #0A5AA0;
+  --blue-wash: #E8F3FC;
   --paper: #f5f7fa;
   --line: #dce3ee;
   --green: #138a5b;
   --green-wash: #e5f4ec;
+  --teal: #3fb8a6;
   color: var(--ink);
   background: var(--paper);
   font-feature-settings: 'ss01', 'tnum' 0;
@@ -118,10 +119,12 @@
   background:
     linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
     linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
-    radial-gradient(120% 90% at 50% 0%, #3d68f0 0%, #2350e6 45%, #1a3db8 80%, #142f8f 100%);
+    radial-gradient(60% 70% at 95% 0%, rgba(75, 192, 171, 0.55) 0%, rgba(75, 192, 171, 0) 70%),
+    radial-gradient(120% 90% at 50% 0%, #1B8FE8 0%, #0B6FC4 45%, #0A5AA0 80%, #0A4C8C 100%);
 }
 .darkField {
   background:
-    radial-gradient(70% 120% at 85% 0%, rgba(35, 80, 230, 0.55) 0%, rgba(35, 80, 230, 0) 60%),
-    #0f1e3d;
+    radial-gradient(50% 90% at 100% 0%, rgba(75, 192, 171, 0.28) 0%, rgba(75, 192, 171, 0) 60%),
+    radial-gradient(70% 120% at 80% 0%, rgba(11, 111, 196, 0.55) 0%, rgba(11, 111, 196, 0) 60%),
+    #102A4D;
 }

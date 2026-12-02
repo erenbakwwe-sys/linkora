@@ -110,10 +110,10 @@ export const ContactFormSection: React.FC = () => {
     <section id="kontakt" className="py-20 lg:py-24 bg-[#f5f7fa] text-slate-900 scroll-mt-16">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-10">
-          <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em] text-[#0f1e3d]">
+          <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em] text-[#102A4D]">
             {ct.title}
           </h2>
-          <p className="mt-4 text-[17px] leading-[1.6] text-[#46546f] max-w-xl">
+          <p className="mt-4 text-[17px] leading-[1.6] text-[#4A5873] max-w-xl">
             {ct.subtitle}
           </p>
         </div>
@@ -148,7 +148,7 @@ export const ContactFormSection: React.FC = () => {
                   onClick={() => setUserType('COMPANY')}
                   className={`py-3 px-4 rounded-xl border text-xs font-bold flex items-center justify-center space-x-2 transition cursor-pointer ${
                     userType === 'COMPANY'
-                      ? 'bg-[#2350E6] text-white border-[#2350E6]'
+                      ? 'bg-[#0B6FC4] text-white border-[#0B6FC4]'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
@@ -161,7 +161,7 @@ export const ContactFormSection: React.FC = () => {
                   onClick={() => setUserType('JOB_SEEKER')}
                   className={`py-3 px-4 rounded-xl border text-xs font-bold flex items-center justify-center space-x-2 transition cursor-pointer ${
                     userType === 'JOB_SEEKER'
-                      ? 'bg-[#2350E6] text-white border-[#2350E6]'
+                      ? 'bg-[#0B6FC4] text-white border-[#0B6FC4]'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
@@ -174,7 +174,7 @@ export const ContactFormSection: React.FC = () => {
                   onClick={() => setUserType('PRIVATE_INDIVIDUAL')}
                   className={`py-3 px-4 rounded-xl border text-xs font-bold flex items-center justify-center space-x-2 transition cursor-pointer ${
                     userType === 'PRIVATE_INDIVIDUAL'
-                      ? 'bg-[#2350E6] text-white border-[#2350E6]'
+                      ? 'bg-[#0B6FC4] text-white border-[#0B6FC4]'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
@@ -194,7 +194,7 @@ export const ContactFormSection: React.FC = () => {
                   <select
                     value={inquiryType}
                     onChange={(e) => setInquiryType(e.target.value as any)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                   >
                     <option value="LEADS">Leads kaufen oder verkaufen</option>
                     <option value="DIALER">Cloud-Dialer & Software testen</option>
@@ -210,7 +210,7 @@ export const ContactFormSection: React.FC = () => {
                   <select
                     value={selectedProduct}
                     onChange={(e) => setSelectedProduct(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                   >
                     <option value="Photovoltaik">Photovoltaik & Solaranlagen</option>
                     <option value="Wärmepumpe">Wärmepumpen & Heizung</option>
@@ -239,7 +239,7 @@ export const ContactFormSection: React.FC = () => {
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   placeholder="Max"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
 
@@ -253,7 +253,7 @@ export const ContactFormSection: React.FC = () => {
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   placeholder="Mustermann"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
             </div>
@@ -268,7 +268,7 @@ export const ContactFormSection: React.FC = () => {
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder="Musterbetrieb GmbH"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
             )}
@@ -284,7 +284,7 @@ export const ContactFormSection: React.FC = () => {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+49 170 1234567"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
 
@@ -298,7 +298,7 @@ export const ContactFormSection: React.FC = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@firma.de"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
             </div>
@@ -311,7 +311,7 @@ export const ContactFormSection: React.FC = () => {
                   value={postalCode}
                   onChange={(e) => setPostalCode(e.target.value)}
                   placeholder="10115"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -321,7 +321,7 @@ export const ContactFormSection: React.FC = () => {
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="Berlin"
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
                 />
               </div>
             </div>
@@ -335,7 +335,7 @@ export const ContactFormSection: React.FC = () => {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder={activeLocale === 'tr' ? 'Size nasıl yardımcı olabiliriz? (Örn: günlük arama hacmi, temsilci sayısı)' : 'Wie können wir Ihnen weiterhelfen?'}
-                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#2350E6] focus:ring-1 focus:ring-[#2350E6] shadow-2xs"
+                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:border-[#0B6FC4] focus:ring-1 focus:ring-[#0B6FC4] shadow-2xs"
               />
             </div>
 
@@ -360,7 +360,7 @@ export const ContactFormSection: React.FC = () => {
                   required
                   checked={consentGranted}
                   onChange={(e) => setConsentGranted(e.target.checked)}
-                  className="mt-0.5 rounded-sm bg-white border-slate-300 text-[#2350E6] focus:ring-[#2350E6]"
+                  className="mt-0.5 rounded-sm bg-white border-slate-300 text-[#0B6FC4] focus:ring-[#0B6FC4]"
                 />
                 <span className="leading-relaxed">
                   {ct.consentText}
@@ -373,7 +373,7 @@ export const ContactFormSection: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-4 rounded-md bg-[#2350E6] hover:bg-[#1a3db8] text-white font-semibold text-base transition-colors disabled:opacity-60 cursor-pointer flex items-center justify-center space-x-2"
+                className="w-full py-4 rounded-md bg-[#0B6FC4] hover:bg-[#0A5AA0] text-white font-semibold text-base transition-colors disabled:opacity-60 cursor-pointer flex items-center justify-center space-x-2"
               >
                 {loading ? (
                   <span>{ct.btnSubmitting}</span>

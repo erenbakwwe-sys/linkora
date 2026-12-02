@@ -102,9 +102,8 @@ export default function LoginPage() {
 
       {/* Brand Header */}
       <div className="relative sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="w-16 h-16 bg-gradient-to-tr from-amber-500 via-amber-400 to-amber-300 rounded-2xl mx-auto flex items-center justify-center text-navy-950 font-black text-2xl shadow-xl shadow-amber-500/20 hover:scale-105 transition-transform duration-300">
-          L
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/linkora-logo-white.png" alt="Linkora" className="mx-auto h-12 w-auto" width={188} height={48} />
         <h2 className="mt-5 text-3xl font-black tracking-tight text-white flex items-center justify-center gap-2">
           <span>Linkora Portal</span>
           <span className="text-[10px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full">
@@ -161,7 +160,7 @@ export default function LoginPage() {
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={isTr ? 'Örn. Murat2 veya murat2@linkora.io' : 'z.B. Murat2 oder murat2@linkora.io'}
+                  placeholder={isTr ? 'Kullanıcı adı veya e-posta' : 'Benutzername oder E-Mail'}
                   className="w-full bg-[#11192e] border border-slate-700/80 rounded-xl pl-10 pr-3 py-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-400 transition-all duration-200 shadow-inner"
                 />
               </div>

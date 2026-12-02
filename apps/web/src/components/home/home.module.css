@@ -107,3 +107,21 @@
 .plus {
   transition: transform 160ms ease-out;
 }
+
+/* Call demo waits until it is on screen */
+.paused {
+  animation-play-state: paused !important;
+}
+
+/* Hero stage: blue field with a faint grid */
+.stage {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+    radial-gradient(120% 90% at 50% 0%, #3d68f0 0%, #2350e6 45%, #1a3db8 80%, #142f8f 100%);
+}
+.darkField {
+  background:
+    radial-gradient(70% 120% at 85% 0%, rgba(35, 80, 230, 0.55) 0%, rgba(35, 80, 230, 0) 60%),
+    #0f1e3d;
+}

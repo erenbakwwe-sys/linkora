@@ -12,6 +12,7 @@
   "dependencies": {
     "@linkora/i18n": "workspace:*",
     "@linkora/shared": "workspace:*",
+    "@svg-maps/germany": "2.0.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.475.0",
     "next": "^15.1.7",

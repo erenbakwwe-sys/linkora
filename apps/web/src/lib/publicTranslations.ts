@@ -224,8 +224,8 @@ export const publicContent: Record<PublicLocale, PublicTranslations> = {
     },
     contact: {
       badge: 'Kontakt & Anfrage',
-      title: 'Lassen Sie uns gemeinsam durchstarten',
-      subtitle: 'Füllen Sie das Formular aus. Unser Team meldet sich innerhalb von 30 Minuten bei Ihnen.',
+      title: 'Anfrage stellen',
+      subtitle: 'Sagen Sie uns Produkt, Gebiet und Menge. Wir melden uns mit der Verfügbarkeit und einem Angebot.',
       tabCompany: 'Unternehmen / Call-Center',
       tabJob: 'Bewerber / Jobsuchende',
       tabPrivate: 'Privatperson / Sonstige',
@@ -368,8 +368,8 @@ export const publicContent: Record<PublicLocale, PublicTranslations> = {
     },
     contact: {
       badge: 'İletişim & Başvuru',
-      title: 'Birlikte Büyümeye Başlayalım',
-      subtitle: 'Formu doldurun. Uzman ekibimiz 30 dakika içerisinde sizinle iletişime geçsin.',
+      title: 'Talep gönderin',
+      subtitle: 'Ürün, bölge ve miktarı yazın. Müsaitlik ve teklifle size dönüş yaparız.',
       tabCompany: 'Şirket / Çağrı Merkezi',
       tabJob: 'İş Arayan / Temsilci',
       tabPrivate: 'Bireysel / Diğer',
@@ -512,8 +512,8 @@ export const publicContent: Record<PublicLocale, PublicTranslations> = {
     },
     contact: {
       badge: 'Contact & Inquiries',
-      title: "Let's Accelerate Your Sales Operations",
-      subtitle: 'Complete the form below. Our team will contact you within 30 minutes.',
+      title: 'Send an enquiry',
+      subtitle: 'Tell us product, region and volume. We get back to you with availability and an offer.',
       tabCompany: 'Company / Call Center',
       tabJob: 'Job Applicant / Agent',
       tabPrivate: 'Individual / Other',

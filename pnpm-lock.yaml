@@ -402,6 +402,9 @@ importers:
       '@linkora/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@svg-maps/germany':
+        specifier: 2.0.0
+        version: 2.0.0
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2032,6 +2035,9 @@ packages:
 
   '@socket.io/component-emitter@3.1.2':
     resolution: {integrity: sha512-9BCxFwvbGg/RsZK9tjXd8s4UcwR0MWeFQ1XEKIQVVvAGJyINdrqKMcTRyLoK8Rse1GjzLV9cwjWV1olXRWEXVA==}
+
+  '@svg-maps/germany@2.0.0':
+    resolution: {integrity: sha512-ovuiTrtWI61ckGCG48XdPaBy4D/KlwRr5BApb7McaBax4eUO1ztriwdSHDawdUqn+NM1yw/v1dLLYmAJ76wTDg==}
 
   '@swc/helpers@0.5.15':
     resolution: {integrity: sha512-JQ5TuMi45Owi4/BIMAJBoSQoOJu12oOk/gADqlcUL9JEdHB8vyjUSsxqeNXnmXHjYKMi2WcYtezGEEhqUI/E2g==}
@@ -6442,6 +6448,8 @@ snapshots:
       '@sinonjs/commons': 3.0.1
 
   '@socket.io/component-emitter@3.1.2': {}
+
+  '@svg-maps/germany@2.0.0': {}
 
   '@swc/helpers@0.5.15':
     dependencies:

@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Menu, X, Check, Plus } from 'lucide-react';
+import { Menu, X, Check, Plus, Inbox, PhoneCall, ShieldCheck, Send } from 'lucide-react';
 import { useI18n } from '@/context/I18nContext';
 import { ContactFormSection } from '@/components/public/ContactFormSection';
-import { homeCopy, plzZones, HomeLocale } from './content';
+import { homeCopy, HomeLocale } from './content';
+import { PanelMockup, LeadFileCard, FeedbackCard, CallDemo } from './Mockups';
+import { GermanyMap, STATE_NAMES } from './GermanyMap';
+import { INDUSTRY_SCENES } from './Illustrations';
 import s from './home.module.css';
 
 /** Values of the product select in the contact form, in the order of the industry list. */
@@ -35,7 +38,7 @@ function Header({ c, locale, setLocale }: { c: (typeof homeCopy)['de']; locale: 
   const [open, setOpen] = useState(false);
   const links = [
     ['#ablauf', c.nav.how],
-    ['#leistung', c.nav.sheet],
+    ["#leistung", c.nav.sheet],
     ['#branchen', c.nav.industries],
     ['#gebiet', c.nav.region],
     ['#fragen', c.nav.faq],
@@ -118,124 +121,47 @@ function Header({ c, locale, setLocale }: { c: (typeof homeCopy)['de']; locale: 
   );
 }
 
-/* ------------------------------------------------------------------ Hero: the qualification call */
-const CALL: { who: 'agent' | 'customer'; text: string }[] = [
-  { who: 'agent', text: 'Guten Tag, Frau Berger. Sie hatten sich wegen eines Treppenlifts gemeldet?' },
-  { who: 'customer', text: 'Ja, für meinen Mann. Unsere Treppe hat eine Kurve.' },
-  { who: 'agent', text: 'Wie viele Etagen sind es – und wohnen Sie im eigenen Haus?' },
-  { who: 'customer', text: 'Eine Etage. Das Haus gehört uns.' },
-  { who: 'agent', text: 'Darf ein Fachbetrieb Sie dazu anrufen?' },
-  { who: 'customer', text: 'Ja, gern. Am besten vormittags.' },
-];
-const FIELDS: [string, string][] = [
-  ['Produkt', 'Treppenlift'],
-  ['Treppe', 'kurvig, 1 Etage'],
-  ['Für', 'Ehemann'],
-  ['Eigentum', 'ja'],
-  ['Erreichbar', 'vormittags'],
-  ['Einwilligung', 'bestätigt'],
-];
-
-function QualificationCall({ c }: { c: (typeof homeCopy)['de'] }) {
-  const lineDelay = (i: number) => `${300 + i * 650}ms`;
-  const fieldDelay = (i: number) => `${300 + (i + 1) * 650 + 150}ms`;
-  const end = 300 + CALL.length * 650 + 500;
-  return (
-    <figure className="relative" aria-label={c.live.call}>
-      <div className="rounded-[14px] bg-white border border-[var(--line)] shadow-[0_1px_0_rgba(15,30,61,0.04),0_18px_40px_-24px_rgba(15,30,61,0.35)] overflow-hidden">
-        {/* call header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--line)]">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--green)] opacity-40 motion-safe:animate-ping" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--green)]" />
-            </span>
-            <span className="text-[14px] font-semibold">{c.live.call}</span>
-          </div>
-          <div className="flex items-end gap-[3px] h-4" aria-hidden="true">
-            {[0.5, 0.9, 0.6, 1, 0.7, 0.4, 0.8].map((h, i) => (
-              <span
-                key={i}
-                className={`w-[3px] rounded-full bg-[var(--blue)] ${s.waveBar}`}
-                style={{ height: `${h * 16}px`, animationDelay: `${i * 90}ms` }}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* transcript */}
-        <ol className="px-5 py-4 space-y-2.5 text-[14.5px] leading-snug" lang="de">
-          {CALL.map((l, i) => (
-            <li
-              key={i}
-              className={`${s.line} flex gap-3 ${l.who === 'customer' ? 'pl-6' : ''}`}
-              style={{ animationDelay: lineDelay(i) }}
-            >
-              <span className={`shrink-0 w-[68px] text-[12.5px] pt-[2px] ${l.who === 'agent' ? 'text-[var(--blue)]' : 'text-[var(--ink-soft)]'}`}>
-                {l.who === 'agent' ? c.live.agent : c.live.customer}
-              </span>
-              <span className={l.who === 'customer' ? 'text-[var(--ink)]' : 'text-[var(--ink-soft)]'}>{l.text}</span>
-            </li>
-          ))}
-        </ol>
-
-        {/* lead file filling in */}
-        <div className="bg-[var(--paper)] border-t border-[var(--line)] px-5 pt-4 pb-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[13px] font-semibold text-[var(--ink-soft)]">{c.live.sheet}</span>
-            <div
-              className={`${s.stamp} rounded-md border-2 border-[var(--green)] text-[var(--green)] bg-white px-2.5 py-0.5 text-[14px] font-bold tracking-[0.02em]`}
-              style={{ animationDelay: `${end}ms` }}
-            >
-              {c.live.checked}
-            </div>
-          </div>
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[14px]">
-            {FIELDS.map(([k, v], i) => (
-              <div key={k} className={`${s.field} flex items-baseline gap-2 min-w-0`} style={{ animationDelay: fieldDelay(Math.min(i, CALL.length - 1)) }}>
-                <span
-                  className={`${s.fieldCheck} inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--green-wash)] text-[var(--green)] translate-y-[2px]`}
-                  style={{ animationDelay: fieldDelay(Math.min(i, CALL.length - 1)) }}
-                >
-                  <Check className="w-3 h-3" strokeWidth={3} />
-                </span>
-                <dt className="text-[var(--ink-soft)] shrink-0">{k}</dt>
-                <dd className="font-semibold truncate" lang="de">{v}</dd>
-              </div>
-            ))}
-          </dl>
-
-        </div>
-        <div
-          className={`${s.handover} flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 bg-[var(--ink)] text-white text-[14px]`}
-          style={{ animationDelay: `${end + 350}ms` }}
-        >
-          <span>{c.live.handover}</span>
-          <span className="text-white/60 text-[13px]">Fachbetrieb, PLZ 4xxxx</span>
-        </div>
-      </div>
-      <figcaption className="mt-3 text-[13px] text-[var(--ink-soft)]">
-        {c.live.call === 'Qualifizierungsgespräch' ? 'Beispielgespräch, Namen geändert.' : c.live.call === 'Doğrulama görüşmesi' ? 'Örnek görüşme, isimler değiştirildi.' : 'Example call, names changed.'}
-      </figcaption>
-    </figure>
-  );
-}
-
 /* ------------------------------------------------------------------ Page */
 export default function HomePage({ fontClass }: { fontClass: string }) {
   const { locale, setLocale } = useI18n();
   const active: HomeLocale = locale === 'tr' || locale === 'en' ? locale : 'de';
   const c = homeCopy[active];
 
-  const [zones, setZones] = useState<string[]>([]);
+  // region picker
+  const [states, setStates] = useState<string[]>([]);
+  const [product, setProduct] = useState(0);
   const [plz, setPlz] = useState('');
-  const toggleZone = (z: string) => setZones((cur) => (cur.includes(z) ? cur.filter((x) => x !== z) : [...cur, z].sort()));
+  const toggleState = (id: string) => setStates((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const requestRegion = () =>
+    prefillContact({
+      product: FORM_PRODUCTS[product],
+      postalCode: plz.trim() || undefined,
+      message: states.length ? `Gebiet: ${states.map((id) => STATE_NAMES[id]).join(', ')}` : undefined,
+    });
 
-  const requestRegion = (e: React.FormEvent) => {
-    e.preventDefault();
-    const zoneText = zones.length ? `Postleitzonen: ${zones.join(', ')}` : '';
-    prefillContact({ postalCode: plz.trim(), message: zoneText });
-  };
+  // the call demo plays once it is on screen
+  const demoRef = useRef<HTMLDivElement>(null);
+  const [playDemo, setPlayDemo] = useState(false);
+  useEffect(() => {
+    const el = demoRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setPlayDemo(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setPlayDemo(true);
+          io.disconnect();
+        }
+      },
+      { threshold: 0.35 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  const H2 = 'text-[32px] sm:text-[42px] leading-[1.06] font-bold tracking-[-0.03em]';
 
   return (
     <div className={`${s.page} ${fontClass} min-h-screen antialiased`}>
@@ -246,209 +172,280 @@ export default function HomePage({ fontClass }: { fontClass: string }) {
 
       <main id="inhalt">
         {/* HERO */}
-        <section className="bg-white border-b border-[var(--line)]">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 pt-14 pb-16 lg:pt-20 lg:pb-24 grid lg:grid-cols-12 gap-12 lg:gap-14 items-start">
-            <div className="lg:col-span-7 lg:pt-6">
-              <h1 className="text-[38px] sm:text-[50px] lg:text-[58px] leading-[1.04] font-bold tracking-[-0.035em] max-w-[17ch]">
-                {c.hero.title}
-              </h1>
-              <p className="mt-6 text-[18px] sm:text-[19px] leading-[1.55] text-[var(--ink-soft)] max-w-[56ch]">{c.hero.lead}</p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <a
-                  href="#gebiet"
-                  className={`${s.focusRing} rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] text-white font-semibold text-[16px] px-5 py-3`}
-                >
-                  {c.hero.ctaPrimary}
-                </a>
-                <a
-                  href="#ablauf"
-                  className={`${s.focusRing} rounded-md border border-[var(--line)] hover:border-[var(--ink)] font-semibold text-[16px] px-5 py-3`}
-                >
-                  {c.hero.ctaSecondary}
-                </a>
-              </div>
-              <p className="mt-8 text-[14.5px] text-[var(--ink-soft)] max-w-[52ch]">{c.hero.note}</p>
+        <section className="bg-white overflow-hidden">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 pt-14 lg:pt-20 text-center">
+            <h1 className="mx-auto text-[38px] sm:text-[52px] lg:text-[62px] leading-[1.04] font-bold tracking-[-0.035em] max-w-[20ch]">
+              {c.hero.title}
+            </h1>
+            <p className="mx-auto mt-6 text-[18px] sm:text-[19px] leading-[1.55] text-[var(--ink-soft)] max-w-[60ch]">{c.hero.lead}</p>
+            <div className="mt-8 flex flex-wrap justify-center gap-3">
+              <a href="#gebiet" className={`${s.focusRing} rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] text-white font-semibold text-[16px] px-6 py-3`}>
+                {c.hero.ctaPrimary}
+              </a>
+              <a href="#ablauf" className={`${s.focusRing} rounded-md border border-[var(--line)] hover:border-[var(--ink)] font-semibold text-[16px] px-6 py-3`}>
+                {c.hero.ctaSecondary}
+              </a>
             </div>
-            <div className="lg:col-span-5">
-              <QualificationCall c={c} />
-            </div>
-          </div>
-        </section>
-
-        {/* WHAT A LEAD CONTAINS */}
-        <section id="leistung" className="scroll-mt-20">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28 grid lg:grid-cols-12 gap-10 lg:gap-14">
-            <div className="lg:col-span-5">
-              <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em] max-w-[16ch]">{c.sheet.title}</h2>
-              <p className="mt-5 text-[17px] leading-[1.6] text-[var(--ink-soft)] max-w-[48ch]">{c.sheet.lead}</p>
-            </div>
-            <dl className={`lg:col-span-7 bg-white border border-[var(--line)] rounded-[10px] ${s.ruled}`}>
-              {c.sheet.rows.map((r) => (
-                <div key={r.label} className="grid sm:grid-cols-[180px_1fr] gap-1 sm:gap-6 px-6 py-5">
-                  <dt className="font-semibold text-[16px]">{r.label}</dt>
-                  <dd className="text-[16px] leading-[1.55] text-[var(--ink-soft)]">{r.text}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-
-        {/* PROCESS – a real sequence, so numbered */}
-        <section id="ablauf" className="bg-white border-y border-[var(--line)] scroll-mt-20">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28">
-            <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em]">{c.process.title}</h2>
-            <p className="mt-4 text-[17px] leading-[1.6] text-[var(--ink-soft)] max-w-[60ch]">{c.process.lead}</p>
-            <ol className="mt-14 grid gap-10 md:grid-cols-2 lg:grid-cols-4 lg:gap-8">
-              {c.process.steps.map((step, i) => (
-                <li key={step.title} className="relative">
-                  <div className="flex items-center gap-4 mb-5">
-                    <span
-                      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[16px] font-bold ${
-                        i === 3 ? 'bg-[var(--blue)] text-white' : 'border-2 border-[var(--ink)] text-[var(--ink)]'
-                      }`}
-                    >
-                      {i + 1}
-                    </span>
-                    {i < 3 && <span className={`hidden lg:block h-px flex-1 ${s.connector}`} aria-hidden="true" />}
-                  </div>
-                  <h3 className="text-[19px] font-semibold tracking-[-0.01em]">{step.title}</h3>
-                  <p className="mt-2 text-[15.5px] leading-[1.6] text-[var(--ink-soft)] max-w-[34ch]">{step.text}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* INDUSTRIES – list of what we ask, not a photo grid */}
-        <section id="branchen" className="scroll-mt-20">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28">
-            <div className="grid lg:grid-cols-12 gap-6">
-              <h2 className="lg:col-span-6 text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em] max-w-[18ch]">
-                {c.industries.title}
-              </h2>
-              <p className="lg:col-span-5 lg:col-start-8 text-[17px] leading-[1.6] text-[var(--ink-soft)] self-end">{c.industries.lead}</p>
-            </div>
-            <ul className="mt-12 border-t border-[var(--ink)]">
-              {c.industries.items.map((item, i) => (
-                <li key={item.name} className="grid md:grid-cols-12 gap-3 md:gap-8 py-7 border-b border-[var(--line)] items-baseline">
-                  <h3 className="md:col-span-4 text-[24px] sm:text-[28px] font-semibold tracking-[-0.02em]">{item.name}</h3>
-                  <div className="md:col-span-6">
-                    <span className="sr-only">{c.industries.asked}: </span>
-                    <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-[15.5px] text-[var(--ink-soft)]">
-                      {item.questions.map((q) => (
-                        <li key={q} className="flex items-baseline gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[var(--blue)] translate-y-[-2px]" aria-hidden="true" />
-                          {q}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="md:col-span-2 md:text-right">
-                    <button
-                      onClick={() => prefillContact({ product: FORM_PRODUCTS[i] })}
-                      className={`${s.focusRing} rounded text-[15px] font-semibold text-[var(--blue)] hover:text-[var(--blue-deep)] underline-offset-4 hover:underline`}
-                    >
-                      {c.industries.request}
-                    </button>
-                  </div>
+            <ul className="mt-7 flex flex-wrap justify-center gap-x-7 gap-y-2 text-[14.5px] text-[var(--ink-soft)]">
+              {c.hero.trust.map((t) => (
+                <li key={t} className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-[var(--green)]" strokeWidth={3} /> {t}
                 </li>
               ))}
             </ul>
           </div>
-        </section>
 
-        {/* REGION */}
-        <section id="gebiet" className="bg-[var(--blue)] text-white scroll-mt-16">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-24 grid lg:grid-cols-12 gap-12">
-            <form onSubmit={requestRegion} className="lg:col-span-5">
-              <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em]">{c.region.title}</h2>
-              <p className="mt-5 text-[17px] leading-[1.6] text-white/80 max-w-[46ch]">{c.region.lead}</p>
-              <label htmlFor="plz" className="block mt-8 text-[14px] font-semibold text-white/90">
-                {c.region.plzLabel}
-              </label>
-              <div className="mt-2 flex flex-col sm:flex-row gap-3">
-                <input
-                  id="plz"
-                  inputMode="numeric"
-                  autoComplete="postal-code"
-                  maxLength={5}
-                  value={plz}
-                  onChange={(e) => setPlz(e.target.value.replace(/\D/g, ''))}
-                  placeholder={c.region.plzPlaceholder}
-                  className="w-full sm:w-44 rounded-md bg-white text-[var(--ink)] placeholder:text-[#8a96ad] px-4 py-3 text-[17px] focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-[var(--blue)]"
-                />
-                <button
-                  type="submit"
-                  className="rounded-md bg-[var(--ink)] hover:bg-black text-white font-semibold text-[16px] px-5 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--blue)]"
-                >
-                  {c.region.button}
-                </button>
+          {/* stage with the product */}
+          <div className="max-w-[1240px] mx-auto px-3 sm:px-6 mt-14">
+            <div className={`${s.stage} relative rounded-t-[22px] px-4 sm:px-10 lg:px-16 pt-10 sm:pt-14 pb-0`}>
+              <div className="relative max-w-[880px] mx-auto">
+                <PanelMockup c={c} />
+                <div className="hidden lg:block absolute -left-28 bottom-6">
+                  <LeadFileCard c={c} />
+                </div>
+                <div className="hidden lg:block absolute -right-20 top-16">
+                  <FeedbackCard c={c} />
+                </div>
               </div>
-              <p className="mt-3 text-[14px] text-white/70">
-                {zones.length > 0 && (
-                  <>
-                    {zones.join(', ')} {c.region.selected}.{' '}
-                  </>
-                )}
-                {c.region.hint}
-              </p>
-            </form>
-            <fieldset className="lg:col-span-7 order-first lg:order-none">
-              <legend className="text-[14px] font-semibold text-white/90 mb-3">{c.region.zoneLabel}</legend>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {plzZones.map((z) => {
-                  const on = zones.includes(z.zone);
-                  return (
-                    <button
-                      type="button"
-                      key={z.zone}
-                      onClick={() => toggleZone(z.zone)}
-                      aria-pressed={on}
-                      className={`text-left rounded-md px-3.5 pt-2.5 pb-3 border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                        on ? 'bg-white text-[var(--ink)] border-white' : 'bg-white/[0.06] border-white/25 hover:border-white/70'
-                      }`}
-                    >
-                      <span className="block text-[34px] leading-none font-bold tracking-[-0.03em]">{z.zone}</span>
-                      <span className={`block mt-2 text-[12.5px] leading-snug ${on ? 'text-[var(--ink-soft)]' : 'text-white/75'}`}>{z.cities}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
+              <p className="relative text-center text-[12.5px] text-white/70 py-4">{c.panel.caption}</p>
+            </div>
           </div>
         </section>
 
-        {/* TWO AUDIENCES */}
+        {/* BAND: two audiences */}
         <section className="bg-[var(--ink)] text-white">
-          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-24">
-            <h2 className="text-[28px] sm:text-[34px] font-bold tracking-[-0.03em]">{c.audience.title}</h2>
-            <div className="mt-10 grid md:grid-cols-2 gap-px bg-white/15 rounded-[10px] overflow-hidden">
-              {[
-                { ...c.audience.buyers, href: '#gebiet' },
-                { ...c.audience.partners, href: '#kontakt' },
-              ].map((a) => (
-                <div key={a.title} className="bg-[var(--ink)] p-8 lg:p-10">
-                  <h3 className="text-[22px] font-semibold">{a.title}</h3>
-                  <p className="mt-3 text-[16px] leading-[1.6] text-white/75 max-w-[46ch]">{a.text}</p>
-                  <a
-                    href={a.href}
-                    className="mt-6 inline-block rounded-md border border-white/40 hover:border-white px-4 py-2.5 text-[15px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  >
-                    {a.cta}
-                  </a>
-                </div>
-              ))}
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-10 grid gap-6 lg:grid-cols-[1fr_auto] items-center">
+            <div className="flex items-start gap-5">
+              <span className="hidden sm:block">
+                <Logo inverted />
+              </span>
+              <div className="sm:border-l sm:border-white/15 sm:pl-5">
+                <h2 className="text-[22px] sm:text-[24px] font-semibold tracking-[-0.02em]">{c.band.title}</h2>
+                <p className="mt-1.5 text-[15.5px] text-white/70 max-w-[62ch]">{c.band.text}</p>
+              </div>
             </div>
+            <div className="flex flex-wrap gap-3">
+              <a href="#gebiet" className="rounded-md bg-white text-[var(--ink)] font-semibold px-5 py-3 text-[15px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ink)]">
+                {c.band.buyers}
+              </a>
+              <a href="/de/deutschsprachiges-callcenter" className="rounded-md border border-white/40 hover:border-white font-semibold px-5 py-3 text-[15px] focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                {c.band.partners}
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* PROCESS – a real sequence */}
+        <section id="ablauf" className="bg-white scroll-mt-20">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28 grid lg:grid-cols-12 gap-12">
+            <div className="lg:col-span-4">
+              <h2 className={H2}>{c.process.title}</h2>
+              <p className="mt-5 text-[17px] leading-[1.6] text-[var(--ink-soft)]">{c.process.lead}</p>
+              <a href="#gebiet" className={`${s.focusRing} mt-8 inline-block rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] text-white font-semibold px-5 py-3`}>
+                {c.hero.ctaPrimary}
+              </a>
+            </div>
+            <ol className="lg:col-span-8 relative">
+              <span className="absolute left-[23px] top-6 bottom-6 w-px bg-[var(--line)]" aria-hidden="true" />
+              {c.process.steps.map((step, i) => {
+                const Icon = [Inbox, PhoneCall, ShieldCheck, Send][i];
+                return (
+                  <li key={step.title} className="relative flex gap-6 pb-9 last:pb-0">
+                    <span
+                      className={`relative z-10 h-12 w-12 shrink-0 rounded-full grid place-items-center ${
+                        i === 3 ? 'bg-[var(--blue)] text-white' : 'bg-white text-[var(--blue)] ring-1 ring-[var(--line)]'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </span>
+                    <div className="flex-1 rounded-[10px] bg-[var(--paper)] px-6 py-5">
+                      <h3 className="text-[19px] font-semibold tracking-[-0.01em]">{step.title}</h3>
+                      <p className="mt-1.5 text-[15.5px] leading-[1.6] text-[var(--ink-soft)] max-w-[60ch]">{step.text}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </section>
+
+        {/* MAP */}
+        <section id="gebiet" className="scroll-mt-16 border-y border-[var(--line)]">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28 grid lg:grid-cols-12 gap-12 items-center">
+            <div className="lg:col-span-6 order-2 lg:order-1">
+              <GermanyMap selected={states} onToggle={toggleState} className="w-full max-w-[460px] mx-auto h-auto drop-shadow-[0_20px_30px_rgba(15,30,61,0.12)]" />
+              <p className="mt-3 text-center text-[11.5px] text-[var(--ink-soft)]">{c.map.credit}</p>
+            </div>
+            <div className="lg:col-span-6 order-1 lg:order-2">
+              <h2 className={H2}>{c.map.title}</h2>
+              <p className="mt-5 text-[17px] leading-[1.6] text-[var(--ink-soft)] max-w-[52ch]">{c.map.lead}</p>
+
+              <div className="mt-8 rounded-[12px] bg-white ring-1 ring-[var(--line)] p-6">
+                <div className="text-[13.5px] font-semibold">{c.map.products}</div>
+                <div className="mt-2.5 flex flex-wrap gap-2" role="radiogroup" aria-label={c.map.products}>
+                  {c.industries.items.map((it, i) => (
+                    <button
+                      key={it.name}
+                      role="radio"
+                      aria-checked={product === i}
+                      onClick={() => setProduct(i)}
+                      className={`${s.focusRing} rounded-full px-3.5 py-1.5 text-[14px] border ${
+                        product === i ? 'bg-[var(--blue)] border-[var(--blue)] text-white' : 'border-[var(--line)] text-[var(--ink-soft)] hover:border-[var(--ink)]'
+                      }`}
+                    >
+                      {it.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-6 text-[13.5px] font-semibold">{c.map.states}</div>
+                <div className="mt-2.5 min-h-[34px] flex flex-wrap gap-2">
+                  {states.length === 0 && <span className="text-[14px] text-[var(--ink-soft)]">{c.map.none}</span>}
+                  {states.map((id) => (
+                    <button
+                      key={id}
+                      onClick={() => toggleState(id)}
+                      className={`${s.focusRing} inline-flex items-center gap-1.5 rounded-full bg-[var(--blue-wash)] text-[var(--blue-deep)] px-3 py-1 text-[14px]`}
+                    >
+                      {STATE_NAMES[id]} <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-6 flex flex-col sm:flex-row gap-3">
+                  <label className="sr-only" htmlFor="plz">
+                    {c.region.plzLabel}
+                  </label>
+                  <input
+                    id="plz"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    maxLength={5}
+                    value={plz}
+                    onChange={(e) => setPlz(e.target.value.replace(/\D/g, ''))}
+                    placeholder={`${c.region.plzLabel} (${c.region.plzPlaceholder})`}
+                    className="flex-1 rounded-md border border-[var(--line)] px-4 py-3 text-[16px] focus:outline-none focus:border-[var(--blue)] focus:ring-1 focus:ring-[var(--blue)]"
+                  />
+                  <button onClick={requestRegion} className={`${s.focusRing} rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] text-white font-semibold px-5 py-3`}>
+                    {c.map.button}
+                  </button>
+                </div>
+                <p className="mt-2.5 text-[13px] text-[var(--ink-soft)]">{c.region.hint}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* INDUSTRIES */}
+        <section id="branchen" className="bg-white scroll-mt-20">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28">
+            <div className="grid lg:grid-cols-12 gap-6 items-end">
+              <h2 className={`lg:col-span-7 ${H2} max-w-[20ch]`}>{c.industries.title}</h2>
+              <p className="lg:col-span-5 text-[17px] leading-[1.6] text-[var(--ink-soft)]">{c.industries.lead}</p>
+            </div>
+            <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {c.industries.items.map((item, i) => {
+                const Scene = INDUSTRY_SCENES[i];
+                const big = i === 0;
+                const wide = i === c.industries.items.length - 1;
+                return (
+                  <li
+                    key={item.name}
+                    className={`rounded-[14px] overflow-hidden ring-1 ring-[var(--line)] bg-white flex ${wide ? 'flex-col sm:flex-row sm:col-span-2 lg:col-span-3' : 'flex-col'} ${big ? 'lg:col-span-2' : ''}`}
+                  >
+                    <div className={`overflow-hidden ${big ? 'aspect-[16/7]' : wide ? 'aspect-[16/10] sm:aspect-auto sm:w-[44%] sm:min-h-[220px]' : 'aspect-[16/10]'}`}>
+                      <Scene className="w-full h-full" />
+                    </div>
+                    <div className="p-6 flex-1 flex flex-col">
+                      <h3 className="text-[22px] font-semibold tracking-[-0.02em]">{item.name}</h3>
+                      <ul className={`mt-3 text-[15px] text-[var(--ink-soft)] ${big || wide ? 'grid sm:grid-cols-2 gap-x-6 gap-y-1.5' : 'space-y-1.5'}`}>
+                        {item.questions.map((q) => (
+                          <li key={q} className="flex items-baseline gap-2">
+                            <Check className="w-3.5 h-3.5 text-[var(--blue)] translate-y-[2px] shrink-0" strokeWidth={3} />
+                            {q}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        onClick={() => prefillContact({ product: FORM_PRODUCTS[i] })}
+                        className={`${s.focusRing} mt-5 self-start rounded text-[15px] font-semibold text-[var(--blue)] hover:text-[var(--blue-deep)] underline-offset-4 hover:underline`}
+                      >
+                        {c.industries.request}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </section>
+
+        {/* CALL DEMO */}
+        <section id="leistung" className="scroll-mt-20 bg-[var(--paper)]">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-28">
+            <div className="grid lg:grid-cols-12 gap-8 items-end">
+              <h2 className={`lg:col-span-6 ${H2} max-w-[18ch]`}>{c.demo.title}</h2>
+              <div className="lg:col-span-6">
+                <p className="text-[17px] leading-[1.6] text-[var(--ink-soft)]">{c.demo.lead}</p>
+                <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[15px]">
+                  {c.demo.points.map((p) => (
+                    <li key={p} className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-[var(--green)]" strokeWidth={3} /> {p}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div ref={demoRef} className="mt-12">
+              <CallDemo c={c} play={playDemo} />
+              <p className="mt-3 text-[13px] text-[var(--ink-soft)]">
+                {active === 'de' ? 'Beispielgespräch, Namen geändert.' : active === 'tr' ? 'Örnek görüşme, isimler değiştirildi.' : 'Example call, names changed.'}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* DARK CTA */}
+        <section className={`${s.darkField} text-white`}>
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-24 grid lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-7">
+              <h2 className={H2}>{c.region.title}</h2>
+              <p className="mt-5 text-[17px] leading-[1.6] text-white/75 max-w-[54ch]">{c.region.lead}</p>
+            </div>
+            <form
+              className="lg:col-span-5 flex flex-col sm:flex-row gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                requestRegion();
+              }}
+            >
+              <label className="sr-only" htmlFor="plz2">
+                {c.region.plzLabel}
+              </label>
+              <input
+                id="plz2"
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={5}
+                value={plz}
+                onChange={(e) => setPlz(e.target.value.replace(/\D/g, ''))}
+                placeholder={c.region.plzPlaceholder}
+                className="flex-1 rounded-md bg-white/10 ring-1 ring-white/25 placeholder:text-white/50 px-4 py-3 text-[16px] focus:outline-none focus:ring-2 focus:ring-white"
+              />
+              <button type="submit" className="rounded-md bg-white text-[var(--ink)] font-semibold px-5 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ink)]">
+                {c.region.button}
+              </button>
+            </form>
           </div>
         </section>
 
         {/* FAQ */}
         <section id="fragen" className={`bg-white scroll-mt-20 ${s.faq}`}>
-          <div className="max-w-[860px] mx-auto px-5 sm:px-8 py-20 lg:py-24">
-            <h2 className="text-[32px] sm:text-[40px] leading-[1.08] font-bold tracking-[-0.03em]">{c.faq.title}</h2>
-            <div className="mt-10 border-t border-[var(--line)]">
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 lg:py-24 grid lg:grid-cols-12 gap-10">
+            <h2 className={`lg:col-span-4 ${H2}`}>{c.faq.title}</h2>
+            <div className="lg:col-span-8 border-t border-[var(--line)]">
               {c.faq.items.map((f) => (
-                <details key={f.q} className="border-b border-[var(--line)] group">
+                <details key={f.q} className="border-b border-[var(--line)]">
                   <summary className={`${s.focusRing} flex items-center justify-between gap-6 py-5 cursor-pointer text-[18px] font-semibold rounded`}>
                     {f.q}
                     <Plus className={`${s.plus} w-5 h-5 shrink-0 text-[var(--blue)]`} aria-hidden="true" />
@@ -460,16 +457,18 @@ export default function HomePage({ fontClass }: { fontClass: string }) {
           </div>
         </section>
 
-        {/* CONTACT (existing form – submits a real enquiry) */}
         <ContactFormSection />
       </main>
 
       {/* FOOTER */}
-      <footer className="bg-[var(--ink)] text-white">
-        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-14 grid gap-10 md:grid-cols-12">
+      <footer className={`${s.darkField} text-white`}>
+        <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 grid gap-10 md:grid-cols-12">
           <div className="md:col-span-5">
             <Logo inverted />
             <p className="mt-4 text-[15px] text-white/70 max-w-[36ch]">{c.footer.tagline}</p>
+            <a href="#gebiet" className="mt-6 inline-block rounded-md bg-[var(--blue)] hover:bg-[var(--blue-deep)] px-4 py-2.5 text-[15px] font-semibold">
+              {c.nav.cta}
+            </a>
           </div>
           <nav className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-8 text-[15px]" aria-label="Footer">
             <div>
@@ -478,6 +477,7 @@ export default function HomePage({ fontClass }: { fontClass: string }) {
                 <li><a className="hover:text-white" href="#ablauf">{c.nav.how}</a></li>
                 <li><a className="hover:text-white" href="#branchen">{c.nav.industries}</a></li>
                 <li><a className="hover:text-white" href="#gebiet">{c.nav.region}</a></li>
+                <li><a className="hover:text-white" href="#leistung">{c.nav.sheet}</a></li>
               </ul>
             </div>
             <div>

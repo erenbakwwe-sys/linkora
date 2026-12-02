@@ -2,7 +2,11 @@ export type HomeLocale = 'de' | 'tr' | 'en';
 
 export interface HomeCopy {
   nav: { how: string; sheet: string; industries: string; region: string; faq: string; login: string; cta: string; partners: string };
-  hero: { title: string; lead: string; ctaPrimary: string; ctaSecondary: string; note: string };
+  hero: { title: string; lead: string; ctaPrimary: string; ctaSecondary: string; note: string; trust: string[] };
+  band: { title: string; text: string; buyers: string; partners: string };
+  panel: { title: string; filter: string[]; cols: string[]; status: Record<string, string>; feedback: string; feedbackText: string; caption: string };
+  demo: { title: string; lead: string; points: string[] };
+  map: { title: string; lead: string; products: string; states: string; none: string; button: string; credit: string };
   live: { call: string; agent: string; customer: string; sheet: string; checked: string; handover: string };
   sheet: { title: string; lead: string; rows: { label: string; text: string }[] };
   process: { title: string; lead: string; steps: { title: string; text: string }[] };
@@ -53,6 +57,36 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       ctaPrimary: 'Gebiet anfragen',
       ctaSecondary: 'So läuft die Prüfung',
       note: 'Für Fachbetriebe aus Treppenlift, Solar, Wärmepumpe, Bad, Hausnotruf und Elektromobilität.',
+      trust: ['Jeder Lead telefonisch geprüft', 'Einwilligung mit Zeitpunkt und Quelle', 'Übergabe per Schnittstelle oder Portal'],
+    },
+    band: {
+      title: 'Leads beziehen oder Leads qualifizieren?',
+      text: 'Fachbetriebe erhalten geprüfte Anfragen für ihr Gebiet. Callcenter-Partner qualifizieren im Linkora-Dialer und werden pro geprüftem Lead bezahlt.',
+      buyers: 'Für Fachbetriebe',
+      partners: 'Für Callcenter',
+    },
+    panel: {
+      title: 'Lead-Pipeline',
+      filter: ['Alle', 'Im Gespräch', 'Geprüft', 'Übergeben'],
+      cols: ['Kunde', 'Produkt', 'PLZ', 'Status'],
+      status: { call: 'Im Gespräch', qc: 'In Prüfung', ok: 'Geprüft', sent: 'Übergeben' },
+      feedback: 'Rückmeldung des Fachbetriebs',
+      feedbackText: 'Termin vereinbart',
+      caption: 'Beispielansicht mit erfundenen Daten.',
+    },
+    demo: {
+      title: 'Vom ersten Anruf zum geprüften Lead',
+      lead: 'Die Agenten arbeiten mit dem Fragenkatalog Ihres Produkts. Jede Antwort landet direkt in der Lead-Akte – Sie sehen später genau, was gefragt und was geantwortet wurde.',
+      points: ['Fragenkatalog je Produkt', 'Einwilligung wird im Gespräch bestätigt', 'Unklare Fälle gehen zurück ins Gespräch'],
+    },
+    map: {
+      title: 'Qualifizierte Anfragen dort, wo Sie arbeiten',
+      lead: 'Wählen Sie Bundesländer und Produkt. Wir prüfen, welche Mengen in Ihrem Gebiet möglich sind.',
+      products: 'Produkt',
+      states: 'Ausgewählte Bundesländer',
+      none: 'Noch keine Auswahl – klicken Sie auf die Karte.',
+      button: 'Gebiet anfragen',
+      credit: 'Karte: MapSVG, CC BY 4.0',
     },
     live: { call: 'Qualifizierungsgespräch', agent: 'Agentin', customer: 'Kundin', sheet: 'Lead-Akte', checked: 'Geprüft', handover: 'An Fachbetrieb übergeben' },
     sheet: {
@@ -108,7 +142,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
         { q: 'Wie werden Leads übergeben?', a: 'Per REST-Schnittstelle in Ihr CRM oder über das Linkora-Portal. Statusmeldungen können automatisch zurückgemeldet werden.' },
       ],
     },
-    footer: { tagline: 'Telefonisch geprüfte Kundenanfragen für Fachbetriebe.', product: 'Leistung', company: 'Unternehmen', legal: 'Rechtliches', imprint: 'Impressum', privacy: 'Datenschutz', login: 'Login', contact: 'Kontakt' },
+    footer: { tagline: 'Telefonisch geprüfte Kundenanfragen für Fachbetriebe.', product: 'Plattform', company: 'Unternehmen', legal: 'Rechtliches', imprint: 'Impressum', privacy: 'Datenschutz', login: 'Login', contact: 'Kontakt' },
   },
   tr: {
     nav: { how: 'Süreç', sheet: 'Hizmet', industries: 'Sektörler', region: 'Bölge', faq: 'Sorular', login: 'Giriş', cta: 'Bölge sorgula', partners: 'Çağrı merkezi ortakları' },
@@ -118,6 +152,36 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       ctaPrimary: 'Bölge sorgula',
       ctaSecondary: 'Kontrol nasıl işliyor',
       note: 'Merdiven asansörü, güneş enerjisi, ısı pompası, banyo, acil çağrı ve elektrikli mobilite firmaları için.',
+      trust: ['Her lead telefonla kontrol edilir', 'Onay zamanı ve kaynağıyla', 'Arayüz veya portal ile teslim'],
+    },
+    band: {
+      title: 'Lead almak mı, lead doğrulamak mı?',
+      text: 'Firmalar bölgeleri için kontrol edilmiş talepler alır. Çağrı merkezi ortakları Linkora dialer’ında doğrulama yapar ve kontrol edilmiş lead başına ödeme alır.',
+      buyers: 'Firmalar için',
+      partners: 'Çağrı merkezleri için',
+    },
+    panel: {
+      title: 'Lead hattı',
+      filter: ['Tümü', 'Görüşmede', 'Kontrol edildi', 'Teslim edildi'],
+      cols: ['Müşteri', 'Ürün', 'Posta kodu', 'Durum'],
+      status: { call: 'Görüşmede', qc: 'Kontrolde', ok: 'Kontrol edildi', sent: 'Teslim edildi' },
+      feedback: 'Firmadan geri bildirim',
+      feedbackText: 'Randevu alındı',
+      caption: 'Uydurma verilerle örnek görünüm.',
+    },
+    demo: {
+      title: 'İlk aramadan kontrol edilmiş lead’e',
+      lead: 'Temsilciler ürününüzün soru listesiyle çalışır. Her cevap doğrudan lead dosyasına yazılır – neyin sorulup ne cevaplandığını sonradan tam olarak görürsünüz.',
+      points: ['Ürüne özel soru listesi', 'Onay görüşmede doğrulanır', 'Belirsiz durumlar yeniden görüşmeye gider'],
+    },
+    map: {
+      title: 'Çalıştığınız yerde doğrulanmış talepler',
+      lead: 'Eyaletleri ve ürünü seçin. Bölgenizde hangi miktarların mümkün olduğunu kontrol ederiz.',
+      products: 'Ürün',
+      states: 'Seçili eyaletler',
+      none: 'Henüz seçim yok – haritaya tıklayın.',
+      button: 'Bölge sorgula',
+      credit: 'Harita: MapSVG, CC BY 4.0',
     },
     live: { call: 'Doğrulama görüşmesi', agent: 'Temsilci', customer: 'Müşteri', sheet: 'Lead dosyası', checked: 'Kontrol edildi', handover: 'Firmaya teslim edildi' },
     sheet: {
@@ -173,7 +237,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
         { q: 'Lead’ler nasıl teslim ediliyor?', a: 'REST arayüzüyle CRM’inize veya Linkora portalı üzerinden. Durum bildirimleri otomatik geri gönderilebilir.' },
       ],
     },
-    footer: { tagline: 'Firmalar için telefonla doğrulanmış müşteri talepleri.', product: 'Hizmet', company: 'Şirket', legal: 'Yasal', imprint: 'Künye', privacy: 'Gizlilik', login: 'Giriş', contact: 'İletişim' },
+    footer: { tagline: 'Firmalar için telefonla doğrulanmış müşteri talepleri.', product: 'Platform', company: 'Şirket', legal: 'Yasal', imprint: 'Künye', privacy: 'Gizlilik', login: 'Giriş', contact: 'İletişim' },
   },
   en: {
     nav: { how: 'Process', sheet: 'What you get', industries: 'Industries', region: 'Region', faq: 'FAQ', login: 'Log in', cta: 'Check your region', partners: 'Call center partners' },
@@ -183,6 +247,36 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
       ctaPrimary: 'Check your region',
       ctaSecondary: 'How we check leads',
       note: 'For installers of stairlifts, solar, heat pumps, bathrooms, emergency call systems and mobility scooters in Germany.',
+      trust: ['Every lead checked by phone', 'Consent with time and source', 'Delivered via API or portal'],
+    },
+    band: {
+      title: 'Buying leads or qualifying them?',
+      text: 'Installers receive checked enquiries for their region. Call center partners qualify in the Linkora dialer and are paid per checked lead.',
+      buyers: 'For installers',
+      partners: 'For call centers',
+    },
+    panel: {
+      title: 'Lead pipeline',
+      filter: ['All', 'On a call', 'Checked', 'Handed over'],
+      cols: ['Customer', 'Product', 'Postcode', 'Status'],
+      status: { call: 'On a call', qc: 'In review', ok: 'Checked', sent: 'Handed over' },
+      feedback: 'Feedback from the installer',
+      feedbackText: 'Appointment booked',
+      caption: 'Example view with made-up data.',
+    },
+    demo: {
+      title: 'From the first call to a checked lead',
+      lead: 'Agents work with your product’s question set. Every answer goes straight into the lead file – later you see exactly what was asked and answered.',
+      points: ['Question set per product', 'Consent confirmed on the call', 'Unclear cases go back to the phone'],
+    },
+    map: {
+      title: 'Qualified enquiries where you work',
+      lead: 'Choose federal states and a product. We check which volumes are possible in your region.',
+      products: 'Product',
+      states: 'Selected states',
+      none: 'Nothing selected yet – click the map.',
+      button: 'Check your region',
+      credit: 'Map: MapSVG, CC BY 4.0',
     },
     live: { call: 'Qualification call', agent: 'Agent', customer: 'Customer', sheet: 'Lead file', checked: 'Checked', handover: 'Handed over to installer' },
     sheet: {
@@ -238,7 +332,7 @@ export const homeCopy: Record<HomeLocale, HomeCopy> = {
         { q: 'How are leads delivered?', a: 'Via REST API into your CRM or through the Linkora portal. Status updates can be reported back automatically.' },
       ],
     },
-    footer: { tagline: 'Phone-checked customer enquiries for installers.', product: 'Product', company: 'Company', legal: 'Legal', imprint: 'Imprint', privacy: 'Privacy', login: 'Log in', contact: 'Contact' },
+    footer: { tagline: 'Phone-checked customer enquiries for installers.', product: 'Platform', company: 'Company', legal: 'Legal', imprint: 'Imprint', privacy: 'Privacy', login: 'Log in', contact: 'Contact' },
   },
 };
 

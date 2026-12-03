@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { randomInt } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { TelegramService } from '../../common/services/telegram.service.js';
+import { runAsSystem } from '../../common/services/request-context.js';
+import { isPlatformTenant } from '../../common/security/secrets.js';
 
 export interface CdrRecord {
   id: string;
@@ -87,7 +89,7 @@ export class FinancesService {
     // Fees Aroundhome reported via VIP Call (status webhook): approved = due in due_month, paid = received
     const vip = await this.db.query(
       `SELECT l.id, l.first_name, l.last_name, l.updated_at,
-              l.extra_data->'aroundhomeDelivery'->'partner' AS p
+              l.extra_data->'aroundhomeDelivery'->'partner' AS p, NULL::text AS via_company
        FROM leads l
        WHERE l.tenant_id = $1
          AND l.extra_data->'aroundhomeDelivery'->'partner'->>'code' IN ('approved', 'paid')
@@ -95,6 +97,20 @@ export class FinancesService {
        ORDER BY l.updated_at DESC`,
       [tenantId],
     );
+    // The platform company also earns from company leads it forwarded with its own contract
+    if (isPlatformTenant(tenantId)) {
+      const forwarded = await runAsSystem(() =>
+        this.db.query(
+          `SELECT l.id, l.first_name, l.last_name, l.updated_at,
+                  l.extra_data->'platformAroundhome'->'partner' AS p, t.name AS via_company
+           FROM leads l JOIN tenants t ON t.id = l.tenant_id AND t.is_platform_customer
+           WHERE l.extra_data->'platformAroundhome'->'partner'->>'code' IN ('approved', 'paid')
+             AND (l.extra_data->'platformAroundhome'->'partner'->'money'->>'amount')::numeric > 0
+           ORDER BY l.updated_at DESC`,
+        ),
+      );
+      vip.rows.push(...forwarded.rows);
+    }
     const nextMonth = new Date();
     nextMonth.setUTCDate(1);
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
@@ -113,7 +129,7 @@ export class FinancesService {
       }
       return {
         id: row.id,
-        source: `Aroundhome (VIP Call) – ${[row.first_name, row.last_name].filter(Boolean).join(' ')}`,
+        source: `Aroundhome (VIP Call${row.via_company ? `, über ${row.via_company}` : ''}) – ${[row.first_name, row.last_name].filter(Boolean).join(' ')}`,
         amount,
         date: new Date(row.p?.updatedAt || row.updated_at).toISOString().slice(0, 10),
         status: paid ? 'PAID' : 'APPROVED',

@@ -1,7 +1,8 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
-import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
+import { runAsSystem } from '../../common/services/request-context.js';
+import { getPlatformTenantId, isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
 import { LeadnodesCredentials, TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { buildLeadnodesPayload, leadnodesLeadTypes, LEADNODES_PV_LEAD_TYPE_ID } from './leadnodes.payload.js';
 
@@ -202,6 +203,22 @@ export class LeadnodesDeliveryService {
     }
   }
 
+  /** Leads the platform sent to Leadnodes today for a project: its own and forwarded company leads. */
+  private async platformSentToday(slug: string): Promise<number> {
+    const res = await runAsSystem(() =>
+      this.db.query(
+        `SELECT COUNT(*)::int AS n FROM leads l LEFT JOIN projects p ON p.id = l.project_id
+          WHERE lower(p.slug) = $2
+            AND ((l.tenant_id = $1 AND l.extra_data->'leadnodesDelivery'->>'ok' = 'true'
+                  AND (l.extra_data->'leadnodesDelivery'->>'sentAt')::timestamptz >= date_trunc('day', NOW() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin')
+              OR (l.extra_data->'platformLeadnodes'->>'ok' = 'true'
+                  AND (l.extra_data->'platformLeadnodes'->>'sentAt')::timestamptz >= date_trunc('day', NOW() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin'))`,
+        [getPlatformTenantId(), slug],
+      ),
+    );
+    return res.rows[0]?.n ?? 0;
+  }
+
   async preview(tenantId: string, leadId: string) {
     const creds = await this.credentials(tenantId);
     if (!creds) return { ready: false, errors: { integration: this.missing(tenantId) }, payload: null, lastDelivery: null };
@@ -210,12 +227,19 @@ export class LeadnodesDeliveryService {
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.leadnodesDelivery || null };
   }
 
-  async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<LeadnodesDeliveryResult> {
+  /** @param opts.viaPlatform  company lead sent with the platform operator's Leadnodes account (kept separately). */
+  async deliver(
+    tenantId: string,
+    leadId: string,
+    opts: { force?: boolean; actorId?: string; viaPlatform?: boolean } = {},
+  ): Promise<LeadnodesDeliveryResult> {
+    const via = !!opts.viaPlatform;
+    const storeKey = via ? 'platformLeadnodes' : 'leadnodesDelivery';
     // The company's own Leadnodes account (the environment token belongs to the platform company)
-    const creds = await this.credentials(tenantId);
-    if (!creds) return { leadId, ok: false, message: this.missing(tenantId) };
+    const creds = await this.credentials(via ? getPlatformTenantId() : tenantId);
+    if (!creds) return { leadId, ok: false, message: this.missing(via ? getPlatformTenantId() : tenantId) };
     const lead = await this.loadLead(tenantId, leadId);
-    const last = lead.extra_data?.leadnodesDelivery;
+    const last = lead.extra_data?.[storeKey];
     if (last?.ok && !opts.force) {
       return { leadId, ok: true, skipped: true, message: `Bereits am ${new Date(last.sentAt).toLocaleString('de-DE')} an Leadnodes gesendet` };
     }
@@ -226,7 +250,13 @@ export class LeadnodesDeliveryService {
     // Daily limit per project (e.g. Treppenlift: 5 per day)
     const slug = String(lead.project_slug || '').toLowerCase();
     const cap = creds.dailyCaps[slug];
-    if (cap !== undefined) {
+    if (cap !== undefined && via) {
+      // the platform's daily limit counts its own leads and company leads it forwarded
+      const n = await this.platformSentToday(slug);
+      if (n >= cap) {
+        return { leadId, ok: false, message: `Tageslimit für ${lead.project_name || slug} erreicht (${n}/${cap} heute an Leadnodes gesendet)` };
+      }
+    } else if (cap !== undefined) {
       const sentToday = await this.db.query(
         `SELECT COUNT(*)::int AS n FROM leads l LEFT JOIN projects p ON p.id = l.project_id
           WHERE l.tenant_id = $1 AND lower(p.slug) = $2
@@ -265,17 +295,23 @@ export class LeadnodesDeliveryService {
     };
     await this.db.query(
       `UPDATE leads
-       SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('leadnodesDelivery', $1::jsonb),
-           status = CASE WHEN $2::boolean AND status IN ('NEW', 'QC_PENDING', 'IN_REVIEW', 'CONFIRMED') THEN 'ROUTED' ELSE status END,
+       SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object($5::text, $1::jsonb),
+           status = CASE WHEN $2::boolean AND NOT $6::boolean AND status IN ('NEW', 'QC_PENDING', 'IN_REVIEW', 'CONFIRMED') THEN 'ROUTED' ELSE status END,
            updated_at = NOW()
        WHERE id = $3 AND tenant_id = $4`,
-      [JSON.stringify(delivery), ok, leadId, tenantId],
+      [JSON.stringify(via ? { ...delivery, actorId: opts.actorId || null } : delivery), ok, leadId, tenantId, storeKey, via],
     );
     await this.db
       .query(
         `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
          VALUES ($1, $2, $3, $4, 'USER', $5)`,
-        [randomUUID(), leadId, tenantId, ok ? 'LEADNODES_DELIVERED' : 'LEADNODES_DELIVERY_FAILED', JSON.stringify({ ...delivery, actorId: opts.actorId })],
+        [
+          randomUUID(),
+          leadId,
+          tenantId,
+          `${via ? 'PLATFORM_' : ''}${ok ? 'LEADNODES_DELIVERED' : 'LEADNODES_DELIVERY_FAILED'}`,
+          JSON.stringify({ ...delivery, actorId: opts.actorId }),
+        ],
       )
       .catch(() => undefined);
 

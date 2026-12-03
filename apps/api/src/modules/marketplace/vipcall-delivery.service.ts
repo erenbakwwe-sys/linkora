@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
-import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
+import { getPlatformTenantId, isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
 import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { vipCallToLeadStatus } from './vipcall.status.js';
 import { buildVipCallPayload } from './vipcall.payload.js';
@@ -68,12 +68,23 @@ export class VipCallDeliveryService {
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.aroundhomeDelivery || null };
   }
 
-  async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<VipCallDeliveryResult> {
+  /**
+   * @param opts.viaPlatform  the lead belongs to a company on the platform but is sent with the
+   *   platform operator's VIP Call contract. The result is kept separately (extra_data.platformAroundhome,
+   *   external id `LNKP-…`) so it does not show up in the company's own deliveries, status or cash.
+   */
+  async deliver(
+    tenantId: string,
+    leadId: string,
+    opts: { force?: boolean; actorId?: string; viaPlatform?: boolean } = {},
+  ): Promise<VipCallDeliveryResult> {
+    const via = !!opts.viaPlatform;
+    const storeKey = via ? 'platformAroundhome' : 'aroundhomeDelivery';
     // The company's own VIP Call access; the platform company may still use the environment key
-    const creds = await this.integrations.vipcall(tenantId);
-    if (!creds) return { leadId, ok: false, message: this.missing(tenantId) };
+    const creds = await this.integrations.vipcall(via ? getPlatformTenantId() : tenantId);
+    if (!creds) return { leadId, ok: false, message: this.missing(via ? getPlatformTenantId() : tenantId) };
     const { lead, provenance } = await this.loadLead(tenantId, leadId);
-    const last = lead.extra_data?.aroundhomeDelivery;
+    const last = lead.extra_data?.[storeKey];
     if (last?.ok && !opts.force) {
       return { leadId, ok: true, skipped: true, message: `Bereits am ${new Date(last.sentAt).toLocaleString('de-DE')} gesendet` };
     }
@@ -82,6 +93,7 @@ export class VipCallDeliveryService {
     if (!payload) {
       return { leadId, ok: false, message: 'Lead unvollständig – nicht gesendet', errors };
     }
+    if (via) payload.external_id = `LNKP-${lead.id}`;
 
     const apiKey = creds.apiKey;
 
@@ -142,17 +154,31 @@ export class VipCallDeliveryService {
     };
     await this.db.query(
       `UPDATE leads
-       SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('aroundhomeDelivery', $1::jsonb),
-           status = CASE WHEN $2::boolean THEN COALESCE($5::text, 'ROUTED') ELSE status END,
+       SET extra_data = COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object($6::text, $1::jsonb),
+           status = CASE WHEN $2::boolean AND NOT $7::boolean THEN COALESCE($5::text, 'ROUTED') ELSE status END,
            updated_at = NOW()
        WHERE id = $3 AND tenant_id = $4`,
-      [JSON.stringify(delivery), ok, leadId, tenantId, ok ? vipCallToLeadStatus(vipLead?.status?.code) : null],
+      [
+        JSON.stringify(via ? { ...delivery, actorId: opts.actorId || null } : delivery),
+        ok,
+        leadId,
+        tenantId,
+        ok ? vipCallToLeadStatus(vipLead?.status?.code) : null,
+        storeKey,
+        via,
+      ],
     );
     await this.db
       .query(
         `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
          VALUES ($1, $2, $3, $4, 'USER', $5)`,
-        [randomUUID(), leadId, tenantId, ok ? 'AROUNDHOME_DELIVERED' : 'AROUNDHOME_DELIVERY_FAILED', JSON.stringify({ ...delivery, actorId: opts.actorId })],
+        [
+          randomUUID(),
+          leadId,
+          tenantId,
+          `${via ? 'PLATFORM_' : ''}${ok ? 'AROUNDHOME_DELIVERED' : 'AROUNDHOME_DELIVERY_FAILED'}`,
+          JSON.stringify({ ...delivery, actorId: opts.actorId }),
+        ],
       )
       .catch(() => undefined);
 

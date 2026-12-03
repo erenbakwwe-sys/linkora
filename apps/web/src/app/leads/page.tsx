@@ -885,6 +885,15 @@ export default function LeadsPage() {
                               <span>{(lead as any).extra_data?.leadnodesDelivery ? 'Leadnodes: erneut senden' : 'An Leadnodes senden'}</span>
                             </button>
                           ) : null}
+                        {((lead as any).extra_data?.platformAroundhome?.ok || (lead as any).extra_data?.platformLeadnodes?.ok) && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200"
+                            title="Von der Plattform (Calendra) mit deren Vertrag weitergeleitet"
+                          >
+                            <Send className="w-3 h-3" />
+                            Über Plattform weitergeleitet
+                          </span>
+                        )}
                         </div>
                       </td>
 

@@ -881,7 +881,14 @@ export class MarketplaceService {
     );
 
     // Our external_id is "LNK-<lead uuid>"; VIP Call's own numeric lead_id is stored at delivery time.
-    const ownId = typeof externalId === 'string' && externalId.startsWith('LNK-') ? externalId.slice(4) : null;
+    // "LNKP-<lead uuid>": a company's lead the platform sent with its own contract (kept separately)
+    const forwarded = typeof externalId === 'string' && externalId.startsWith('LNKP-');
+    const ownId =
+      typeof externalId === 'string' && externalId.startsWith('LNK-')
+        ? externalId.slice(4)
+        : forwarded
+          ? externalId.slice(5)
+          : null;
     if (ownId || leadId) {
       const code = typeof newStatus === 'string' ? newStatus : null;
       const partner = {
@@ -894,30 +901,41 @@ export class MarketplaceService {
         updatedAt: new Date().toISOString(),
       };
       const nextLeadStatus = vipCallToLeadStatus(code);
-      const res = await this.db.query(
-        `UPDATE leads
-         SET extra_data = jsonb_set(
-               COALESCE(extra_data, '{}'::jsonb),
-               '{aroundhomeDelivery}',
-               COALESCE(extra_data->'aroundhomeDelivery', '{}'::jsonb)
-                 || jsonb_build_object('partner', COALESCE(extra_data->'aroundhomeDelivery'->'partner', '{}'::jsonb) || $1::jsonb)
-                 || jsonb_build_object('history',
-                      (COALESCE(extra_data->'aroundhomeDelivery'->'history', '[]'::jsonb) || jsonb_build_array($1::jsonb)))
-             ),
-             status = COALESCE($2::text, status),
-             updated_at = NOW()
-         WHERE tenant_id = $5
-           AND (($3::text IS NOT NULL AND id::text = $3)
-            OR ($4::text IS NOT NULL AND extra_data->'aroundhomeDelivery'->'partner'->>'vipcallLeadId' = $4))
-         RETURNING id, tenant_id`,
-        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null, leadTenantId],
-      );
+      const update = (key: 'aroundhomeDelivery' | 'platformAroundhome', byExternalId: string | null) =>
+        this.db.query(
+          `UPDATE leads
+           SET extra_data = jsonb_set(
+                 COALESCE(extra_data, '{}'::jsonb),
+                 ARRAY[$6::text],
+                 COALESCE(extra_data->($6::text), '{}'::jsonb)
+                   || jsonb_build_object('partner', COALESCE(extra_data->($6::text)->'partner', '{}'::jsonb) || $1::jsonb)
+                   || jsonb_build_object('history',
+                        (COALESCE(extra_data->($6::text)->'history', '[]'::jsonb) || jsonb_build_array($1::jsonb)))
+               ),
+               -- forwarded company leads keep the company's own status
+               status = CASE WHEN $6::text = 'aroundhomeDelivery' THEN COALESCE($2::text, status) ELSE status END,
+               updated_at = NOW()
+           WHERE (($6::text = 'aroundhomeDelivery' AND tenant_id = $5)
+               OR ($6::text = 'platformAroundhome' AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = leads.tenant_id AND t.is_platform_customer)))
+             AND (($3::text IS NOT NULL AND id::text = $3)
+              OR ($4::text IS NOT NULL AND extra_data->($6::text)->'partner'->>'vipcallLeadId' = $4))
+           RETURNING id, tenant_id`,
+          [JSON.stringify(partner), nextLeadStatus, byExternalId, leadId != null ? String(leadId) : null, leadTenantId, key],
+        );
+      let res: any;
+      if (forwarded && !company) {
+        res = await update('platformAroundhome', ownId);
+      } else {
+        res = await update('aroundhomeDelivery', ownId);
+        // only VIP Call's own number known: may be a forwarded company lead as well
+        if (res.rows.length === 0 && !company && !ownId && leadId != null) res = await update('platformAroundhome', null);
+      }
       for (const row of res.rows) {
         await this.db
           .query(
             `INSERT INTO lead_events (id, lead_id, tenant_id, event_type, actor_type, payload)
-             VALUES ($1, $2, $3, 'AROUNDHOME_STATUS', 'SYSTEM', $4)`,
-            [randomUUID(), row.id, row.tenant_id, JSON.stringify(partner)],
+             VALUES ($1, $2, $3, $4, 'SYSTEM', $5)`,
+            [randomUUID(), row.id, row.tenant_id, forwarded ? 'PLATFORM_AROUNDHOME_STATUS' : 'AROUNDHOME_STATUS', JSON.stringify(partner)],
           )
           .catch(() => undefined);
       }

@@ -24,7 +24,8 @@ export function leadnodesWarnings(response: any): string[] {
 }
 
 /**
- * Sends Photovoltaik leads to Leadnodes (second buyer next to Aroundhome / VIP Call).
+ * Sends leads to Leadnodes (second buyer next to Aroundhome / VIP Call); lead type per project.
+ * Leads already sent to Aroundhome can be sent here as well.
  * - No placeholder data: incomplete leads are not sent.
  * - No simulated success: only an answer with a Leadnodes lead_id counts as delivered.
  * - A lead that was delivered successfully is not sent twice unless `force` is set.

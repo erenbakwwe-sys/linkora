@@ -170,8 +170,14 @@ const QUESTION_LABELS: Record<string, string> = {
 };
 
 const LEADNODES_BUYER_ID = 'buyer-leadnodes';
-const isPvLead = (l: any) =>
-  l?.project_slug === 'photovoltaik' || l?.project_id === 'cccccccc-0000-0000-0000-000000000001';
+const PROJECT_SLUG_BY_ID: Record<string, string> = {
+  'cccccccc-0000-0000-0000-000000000001': 'photovoltaik',
+  'cccccccc-0000-0000-0000-000000000002': 'waermepumpe',
+  'cccccccc-0000-0000-0000-000000000003': 'treppenlift',
+  'cccccccc-0000-0000-0000-000000000004': 'badsanierung',
+  'cccccccc-0000-0000-0000-000000000005': 'elektromobil',
+};
+const projectSlug = (l: any) => String(l?.project_slug || PROJECT_SLUG_BY_ID[l?.project_id] || '').toLowerCase();
 
 export default function LeadsPage() {
   const { t, locale } = useI18n();
@@ -194,6 +200,17 @@ export default function LeadsPage() {
   const [selectedBuyerId, setSelectedBuyerId] = useState('buyer-aroundhome');
   const [partnerToast, setPartnerToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [buyersList, setBuyersList] = useState<Array<{ id: string; name: string }>>([]);
+
+  // Projects for which a Leadnodes lead type is configured (slug -> lead type id)
+  const [leadnodesTypes, setLeadnodesTypes] = useState<Record<string, number>>({});
+  useEffect(() => {
+    fetch('/api/marketplace/leadnodes/lead-types')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.leadTypes && setLeadnodesTypes(d.leadTypes))
+      .catch(() => {});
+  }, []);
+  const canLeadnodes = (l: any) => !!leadnodesTypes[projectSlug(l)];
+  const leadnodesSent = (l: any) => !!l?.extra_data?.leadnodesDelivery?.ok;
 
   useEffect(() => {
     fetch('/api/marketplace/buyers')
@@ -355,7 +372,7 @@ export default function LeadsPage() {
   };
 
   // Bulk: send all loaded partner leads that were not delivered yet, one after another
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; ok: number; failed: { name: string; reason: string }[] } | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ target: string; done: number; total: number; ok: number; failed: { name: string; reason: string }[] } | null>(null);
 
   // Leads that can still be sent to Aroundhome, oldest first (order in which they arrived)
   const pendingPartnerLeads = leads
@@ -380,16 +397,20 @@ export default function LeadsPage() {
   };
 
   const selectedPending = pendingPartnerLeads.filter((l: any) => selectedIds.has(l.id));
+  // Selected leads that can still go to Leadnodes (lead type configured, not sent yet) – any status,
+  // including leads already sent to or approved by Aroundhome
+  const selectedForLeadnodes = leads.filter((l: any) => selectedIds.has(l.id) && canLeadnodes(l) && !leadnodesSent(l));
 
-  const handleBulkDeliver = async () => {
-    const list = selectedPending;
+  const handleBulkDeliver = async (target: 'aroundhome' | 'leadnodes' = 'aroundhome') => {
+    const list = target === 'leadnodes' ? selectedForLeadnodes : selectedPending;
     if (list.length === 0) return;
-    if (!window.confirm(`${list.length} ausgewählte Leads jetzt an Aroundhome (VIP Call) senden? Das kann nicht rückgängig gemacht werden.`)) return;
-    const progress = { done: 0, total: list.length, ok: 0, failed: [] as { name: string; reason: string }[] };
+    const targetName = target === 'leadnodes' ? 'Leadnodes' : 'Aroundhome (VIP Call)';
+    if (!window.confirm(`${list.length} ausgewählte Leads jetzt an ${targetName} senden? Das kann nicht rückgängig gemacht werden.`)) return;
+    const progress = { target: targetName, done: 0, total: list.length, ok: 0, failed: [] as { name: string; reason: string }[] };
     setBulkProgress({ ...progress });
     for (const lead of list) {
       try {
-        const res = await fetch(`/api/marketplace/aroundhome/leads/${lead.id}/send`, {
+        const res = await fetch(`/api/marketplace/${target}/leads/${lead.id}/send`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
@@ -518,12 +539,17 @@ export default function LeadsPage() {
           </div>
         )}
 
-        {pendingPartnerLeads.length > 0 && !bulkProgress && (
+        {(pendingPartnerLeads.length > 0 || selectedIds.size > 0) && !bulkProgress && (
           <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 text-xs shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
             <div className="font-semibold text-slate-800">
               {locale === 'tr'
                 ? `Aroundhome'a gönderilmemiş partner lead'i: ${pendingPartnerLeads.length}`
                 : `Noch nicht an Aroundhome gesendete Partner-Leads: ${pendingPartnerLeads.length}`}
+              {selectedIds.size > 0 && (
+                <span className="block font-normal text-slate-500 mt-0.5">
+                  {locale === 'tr' ? `${selectedIds.size} lead seçili` : `${selectedIds.size} Leads ausgewählt`}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
               <label className="flex items-center gap-1.5 text-slate-600">
@@ -559,7 +585,7 @@ export default function LeadsPage() {
                 {locale === 'tr' ? 'Seçimi kaldır' : 'Auswahl aufheben'}
               </button>
               <button
-                onClick={handleBulkDeliver}
+                onClick={() => handleBulkDeliver('aroundhome')}
                 disabled={selectedPending.length === 0}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold"
               >
@@ -570,6 +596,23 @@ export default function LeadsPage() {
                     : `${selectedPending.length} ausgewählte an Aroundhome senden`}
                 </span>
               </button>
+              <button
+                onClick={() => handleBulkDeliver('leadnodes')}
+                disabled={selectedForLeadnodes.length === 0}
+                title={
+                  Object.keys(leadnodesTypes).length
+                    ? `Leadnodes-Lead-Typen: ${Object.keys(leadnodesTypes).join(', ')}`
+                    : undefined
+                }
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-semibold"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>
+                  {locale === 'tr'
+                    ? `Seçilen ${selectedForLeadnodes.length} lead'i Leadnodes'a gönder`
+                    : `${selectedForLeadnodes.length} ausgewählte an Leadnodes senden`}
+                </span>
+              </button>
             </div>
           </div>
         )}
@@ -578,7 +621,7 @@ export default function LeadsPage() {
           <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs space-y-2 shadow-xs animate-in fade-in">
             <div className="flex items-center justify-between font-semibold text-slate-800">
               <span>
-                Aroundhome: {bulkProgress.done}/{bulkProgress.total} verarbeitet · {bulkProgress.ok} gesendet
+                {bulkProgress.target}: {bulkProgress.done}/{bulkProgress.total} verarbeitet · {bulkProgress.ok} gesendet
                 {bulkProgress.failed.length > 0 ? ` · ${bulkProgress.failed.length} fehlgeschlagen` : ''}
               </span>
               {bulkProgress.done === bulkProgress.total && (
@@ -685,12 +728,10 @@ export default function LeadsPage() {
                   <th className="py-3 pl-4 pr-0 w-8">
                     <input
                       type="checkbox"
-                      aria-label="Alle sendbaren Leads auswählen"
-                      checked={pendingPartnerLeads.length > 0 && selectedPending.length === pendingPartnerLeads.length}
-                      onChange={(e) =>
-                        setSelectedIds(e.target.checked ? new Set(pendingPartnerLeads.map((l: any) => l.id)) : new Set())
-                      }
-                      disabled={pendingPartnerLeads.length === 0}
+                      aria-label="Alle angezeigten Leads auswählen"
+                      checked={leads.length > 0 && leads.every((l) => selectedIds.has(l.id))}
+                      onChange={(e) => setSelectedIds(e.target.checked ? new Set(leads.map((l) => l.id)) : new Set())}
+                      disabled={leads.length === 0}
                       className="w-4 h-4 accent-slate-900 cursor-pointer"
                     />
                   </th>
@@ -714,17 +755,13 @@ export default function LeadsPage() {
                       className="hover:bg-sky-50/40 transition cursor-pointer group"
                     >
                       <td className="py-3 pl-4 pr-0 w-8" onClick={(e) => e.stopPropagation()}>
-                        {(lead as any).extra_data?.partner &&
-                        !(lead as any).extra_data?.aroundhomeDelivery?.ok &&
-                        (lead as any).project_slug !== 'hausnotruf' ? (
-                          <input
-                            type="checkbox"
-                            aria-label="Lead auswählen"
-                            checked={selectedIds.has(lead.id)}
-                            onChange={() => toggleSelected(lead.id)}
-                            className="w-4 h-4 accent-slate-900 cursor-pointer"
-                          />
-                        ) : null}
+                        <input
+                          type="checkbox"
+                          aria-label="Lead auswählen"
+                          checked={selectedIds.has(lead.id)}
+                          onChange={() => toggleSelected(lead.id)}
+                          className="w-4 h-4 accent-slate-900 cursor-pointer"
+                        />
                       </td>
                       {/* Name & Mail */}
                       <td className="py-3 px-4">
@@ -829,8 +866,7 @@ export default function LeadsPage() {
                             <span>An Aroundhome senden</span>
                           </button>
                         )}
-                        {isPvLead(lead) &&
-                          ((lead as any).extra_data?.leadnodesDelivery?.ok ? (
+                        {leadnodesSent(lead) ? (
                             <span
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200"
                               title={`Leadnodes Lead-Nr. ${(lead as any).extra_data.leadnodesDelivery.leadnodesLeadId ?? '–'}`}
@@ -838,7 +874,7 @@ export default function LeadsPage() {
                               <Send className="w-3 h-3" />
                               Leadnodes: Übermittelt
                             </span>
-                          ) : (
+                          ) : canLeadnodes(lead) ? (
                             <button
                               onClick={() => handleQuickDeliver(lead, LEADNODES_BUYER_ID)}
                               disabled={deliveringPartner}
@@ -848,7 +884,7 @@ export default function LeadsPage() {
                               <Send className="w-3 h-3" />
                               <span>{(lead as any).extra_data?.leadnodesDelivery ? 'Leadnodes: erneut senden' : 'An Leadnodes senden'}</span>
                             </button>
-                          ))}
+                          ) : null}
                         </div>
                       </td>
 
@@ -1211,12 +1247,12 @@ export default function LeadsPage() {
 
                   </div>
 
-                  {isPvLead(leadDetail.lead) && (() => {
+                  {(() => {
                     const ln = (leadDetail.lead as any).extra_data?.leadnodesDelivery;
                     return (
                       <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-violet-300 uppercase tracking-wider">Leadnodes · Photovoltaik</span>
+                          <span className="text-[11px] font-bold text-violet-300 uppercase tracking-wider">Leadnodes</span>
                           <span
                             className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
                               ln?.ok ? 'bg-violet-500/20 text-violet-200 border border-violet-400/30' : ln ? 'bg-rose-500/20 text-rose-200' : 'bg-slate-800 text-slate-400'
@@ -1240,7 +1276,12 @@ export default function LeadsPage() {
                             {!ln.ok && ln.message && <div className="text-rose-300">{ln.message}</div>}
                           </div>
                         )}
-                        {!ln?.ok && (
+                        {!ln?.ok && !canLeadnodes(leadDetail.lead) && (
+                          <p className="text-xs text-slate-400">
+                            Für das Projekt „{leadDetail.lead.project_name || projectSlug(leadDetail.lead)}“ ist noch kein Leadnodes-Lead-Typ hinterlegt.
+                          </p>
+                        )}
+                        {!ln?.ok && canLeadnodes(leadDetail.lead) && (
                           <button
                             onClick={() => handleQuickDeliver(leadDetail.lead, LEADNODES_BUYER_ID)}
                             disabled={deliveringPartner}

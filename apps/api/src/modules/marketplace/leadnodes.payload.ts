@@ -1,14 +1,49 @@
+import { treppenliftDetails } from './vipcall.payload.js';
+
 /**
- * Builds the Leadnodes lead payload (POST https://app.leadnodes.com/api/v2/lead) for the
- * Photovoltaik lead type (ID 668, short code PV).
+ * Builds the Leadnodes lead payload (POST https://app.leadnodes.com/api/v2/lead).
  *
- * Leadnodes only accepts fixed values for its select fields, so answers from our PV questionnaire
- * are mapped onto those values. Anything that cannot be mapped without guessing goes into the
- * free-text `info` field instead. Pure function: missing data is reported as errors, never filled
- * with placeholder values.
+ * Every Leadnodes lead type has its own ID. Photovoltaik (ID 668, short code PV) is built in;
+ * further types are configured per project slug with LEADNODES_LEAD_TYPES, e.g.
+ *   LEADNODES_LEAD_TYPES={"treppenlift":123,"waermepumpe":456}
+ *
+ * For Photovoltaik the questionnaire is mapped onto Leadnodes' allowed select values. For other
+ * products the answers are sent as readable text in `info` (fields every lead type has). Pure
+ * function: missing data is reported as errors, never filled with placeholder values.
  */
 
 export const LEADNODES_PV_LEAD_TYPE_ID = 668;
+
+/** Leadnodes lead type per project slug (built-in Photovoltaik + LEADNODES_LEAD_TYPES). */
+export function leadnodesLeadTypes(env: string | undefined = process.env.LEADNODES_LEAD_TYPES): Record<string, number> {
+  const types: Record<string, number> = {
+    photovoltaik: LEADNODES_PV_LEAD_TYPE_ID,
+  };
+  if (!env) return types;
+  try {
+    const parsed = JSON.parse(env);
+    for (const [slug, id] of Object.entries(parsed || {})) {
+      const n = Number(id);
+      if (Number.isInteger(n) && n > 0) types[slug.toLowerCase()] = n;
+    }
+  } catch {
+    // "treppenlift:123,waermepumpe:456" is accepted as well
+    for (const part of env.split(',')) {
+      const [slug, id] = part.split(':').map((x) => x.trim());
+      const n = Number(id);
+      if (slug && Number.isInteger(n) && n > 0) types[slug.toLowerCase()] = n;
+    }
+  }
+  return types;
+}
+
+const PROJECT_SLUG_BY_ID: Record<string, string> = {
+  'cccccccc-0000-0000-0000-000000000001': 'photovoltaik',
+  'cccccccc-0000-0000-0000-000000000002': 'waermepumpe',
+  'cccccccc-0000-0000-0000-000000000003': 'treppenlift',
+  'cccccccc-0000-0000-0000-000000000004': 'badsanierung',
+  'cccccccc-0000-0000-0000-000000000005': 'elektromobil',
+};
 
 const PV_PROJECT_ID = 'cccccccc-0000-0000-0000-000000000001';
 
@@ -31,7 +66,10 @@ export interface LeadnodesPayload {
 
 /** Allowed Stromverbrauch values: 1000 … 12000 in steps of 500, or "Mehr als 12000". */
 export function leadnodesStromverbrauch(raw: string): string | null {
-  const digits = raw.replace(/\./g, '').replace(/,\d+/, '').match(/\d{3,6}/);
+  const digits = raw
+    .replace(/\./g, '')
+    .replace(/,\d+/, '')
+    .match(/\d{3,6}/);
   if (!digits) return null;
   const kwh = Number(digits[0]);
   if (!Number.isFinite(kwh) || kwh <= 0) return null;
@@ -40,7 +78,10 @@ export function leadnodesStromverbrauch(raw: string): string | null {
   return String(stepped);
 }
 
-const DACHFLAECHE_STEPS = [40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240, 260, 280, 300, 350, 400, 500, 600, 700, 800];
+const DACHFLAECHE_STEPS = [
+  40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240, 260, 280, 300, 350, 400, 500,
+  600, 700, 800,
+];
 
 /** Allowed Dachfläche values: "Bis 30qm" or one of the m² steps (nearest step, rounded down). */
 export function leadnodesDachflaeche(raw: string): string | null {
@@ -126,12 +167,16 @@ export function isPhotovoltaikLead(lead: any): boolean {
 
 export function buildLeadnodesPayload(
   lead: any,
+  leadTypes: Record<string, number> = leadnodesLeadTypes(),
 ): { payload: LeadnodesPayload | null; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   const extra = (lead?.extra_data || {}) as Record<string, any>;
 
-  if (!isPhotovoltaikLead(lead)) {
-    errors.product = `Leadnodes nimmt nur Photovoltaik-Leads an (Projekt: ${lead?.project_name || '?'})`;
+  const slug = (s(lead?.project_slug) || PROJECT_SLUG_BY_ID[s(lead?.project_id)] || '').toLowerCase();
+  const leadTypeId = leadTypes[slug];
+  const isPv = isPhotovoltaikLead(lead);
+  if (!leadTypeId) {
+    errors.product = `Für das Projekt "${lead?.project_name || slug || '?'}" ist kein Leadnodes-Lead-Typ hinterlegt`;
   }
 
   const first = s(lead?.first_name);
@@ -150,7 +195,7 @@ export function buildLeadnodesPayload(
   if (lead?.dnc_flag === true) errors.dnc = 'Kunde steht auf der Sperrliste (DNC)';
 
   const a = collectAnswers(extra);
-  for (const [key, re, why] of EXCLUSIONS) {
+  for (const [key, re, why] of isPv ? EXCLUSIONS : []) {
     if (a[key] && re.test(a[key])) errors[key] = `Ausschlusskriterium: ${why}`;
   }
 
@@ -164,30 +209,57 @@ export function buildLeadnodesPayload(
     if (source && label && value && value !== source && !['Ja', 'Nein'].includes(value)) info.push(`${label}: ${source}`);
   };
 
-  if (a.pvInstallLocation) put('hausart', leadnodesHausart(a.pvInstallLocation), a.pvInstallLocation, 'Objekt');
-  if (a.pvRoofShape) put('dachart', leadnodesDachart(a.pvRoofShape), a.pvRoofShape, 'Dachform');
-  if (a.pvRoofArea) put('dachfläche', leadnodesDachflaeche(a.pvRoofArea), a.pvRoofArea, 'Dachfläche');
-  if (a.pvRoofCover) put('dacheindeckung', leadnodesDacheindeckung(a.pvRoofCover), a.pvRoofCover, 'Dacheindeckung');
-  if (a.pvPowerConsumption) put('stromverbrauch', leadnodesStromverbrauch(a.pvPowerConsumption), a.pvPowerConsumption, 'Stromverbrauch');
-  if (a.pvInstallTime) {
-    const u = leadnodesUmsetzung(a.pvInstallTime);
-    if (u) custom.umsetzung = u;
-    else info.push(`Umsetzung: ${a.pvInstallTime}`);
+  if (isPv) {
+    if (a.pvInstallLocation) put('hausart', leadnodesHausart(a.pvInstallLocation), a.pvInstallLocation, 'Objekt');
+    if (a.pvRoofShape) put('dachart', leadnodesDachart(a.pvRoofShape), a.pvRoofShape, 'Dachform');
+    if (a.pvRoofArea) put('dachfläche', leadnodesDachflaeche(a.pvRoofArea), a.pvRoofArea, 'Dachfläche');
+    if (a.pvRoofCover) put('dacheindeckung', leadnodesDacheindeckung(a.pvRoofCover), a.pvRoofCover, 'Dacheindeckung');
+    if (a.pvPowerConsumption)
+      put('stromverbrauch', leadnodesStromverbrauch(a.pvPowerConsumption), a.pvPowerConsumption, 'Stromverbrauch');
+    if (a.pvInstallTime) {
+      const u = leadnodesUmsetzung(a.pvInstallTime);
+      if (u) custom.umsetzung = u;
+      else info.push(`Umsetzung: ${a.pvInstallTime}`);
+    }
+    if (a.pvBatteryStorage) {
+      const v = a.pvBatteryStorage.toLowerCase().includes('beratung') ? 'Weiß nicht' : leadnodesJaNein(a.pvBatteryStorage, true);
+      put('stromspeicher', v, a.pvBatteryStorage, 'Stromspeicher');
+    }
+    if (a.pvRoofAge) {
+      custom['dach_älter_als_30_jahre'] = /über 30|ueber 30|> ?30/i.test(a.pvRoofAge) ? 'Ja' : 'Nein';
+      info.push(`Dachalter: ${a.pvRoofAge}`);
+    }
+    if (a.pvRoofOrientation) custom.dachausrichtung = a.pvRoofOrientation;
+    if (a.pvIsOwner) custom['eigentümer'] = a.pvIsOwner;
+    if (a.pvAvailability) custom.erreichbarkeit = a.pvAvailability;
+    if (a.pvFinancing) info.push(`Finanzierung: ${a.pvFinancing}`);
+  } else {
+    // Other products: all answers as readable text
+    const h = (extra.hyperion || {}) as Record<string, any>;
+    const details = slug === 'treppenlift' ? treppenliftDetails(h) : [];
+    const shown = new Set<string>();
+    if (Array.isArray(extra.formattedAnswers)) {
+      for (const fa of extra.formattedAnswers) {
+        if (fa?.question_label && s(fa.value_raw)) {
+          details.push(`${s(fa.question_label)}: ${s(fa.value_raw)}`);
+          shown.add(fa.question_code);
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(a)) if (!shown.has(k) && !/^tl[A-Z]/.test(k)) details.push(`${k}: ${v}`);
+    if (details.length) info.push(`${lead?.project_name || slug}: ${details.join(', ')}`);
+    const erreichbar = s(h.besteErreichbarkeit) || a.tlAvailability || a.pvAvailability;
+    if (erreichbar) custom.erreichbarkeit = erreichbar;
+    if (h.eigentuemer === 'EIGENTUM') custom['eigentümer'] = 'Ja';
+    else if (h.eigentuemer === 'MIETE') custom['eigentümer'] = 'Nein (Miete)';
+    if (s(h.rueckrufVon)) {
+      const when = (v: unknown) => s(v).replace(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}).*$/, '$3.$2.$1 $4');
+      const bis = s(h.rueckrufBis) ? when(h.rueckrufBis) : '';
+      info.push(`Rückrufwunsch: ${when(h.rueckrufVon)}${bis ? ' – ' + bis.replace(/^\d{2}\.\d{2}\.\d{4} /, '') : ''}`);
+    }
   }
-  if (a.pvBatteryStorage) {
-    const v = a.pvBatteryStorage.toLowerCase().includes('beratung') ? 'Weiß nicht' : leadnodesJaNein(a.pvBatteryStorage, true);
-    put('stromspeicher', v, a.pvBatteryStorage, 'Stromspeicher');
-  }
-  if (a.pvRoofAge) {
-    custom['dach_älter_als_30_jahre'] = /über 30|ueber 30|> ?30/i.test(a.pvRoofAge) ? 'Ja' : 'Nein';
-    info.push(`Dachalter: ${a.pvRoofAge}`);
-  }
-  if (a.pvRoofOrientation) custom.dachausrichtung = a.pvRoofOrientation;
-  if (a.pvIsOwner) custom['eigentümer'] = a.pvIsOwner;
-  if (a.pvAvailability) custom.erreichbarkeit = a.pvAvailability;
-  if (a.pvFinancing) info.push(`Finanzierung: ${a.pvFinancing}`);
 
-  const notes = s(extra.notes || extra.notiz);
+  const notes = s(extra.notes || extra.notiz || extra.hyperion?.notizen);
   if (notes) info.push(notes);
   if (info.length) custom.info = info.join(' | ').slice(0, 2000);
 
@@ -196,7 +268,7 @@ export function buildLeadnodesPayload(
 
   const anrede = s(extra.anrede || extra.hyperion?.anrede).toLowerCase();
   const payload: LeadnodesPayload = {
-    lead_type_id: LEADNODES_PV_LEAD_TYPE_ID,
+    lead_type_id: leadTypeId,
     ...(anrede.startsWith('herr') ? { gender: 'm' as const } : anrede.startsWith('frau') ? { gender: 'f' as const } : {}),
     first_name: first,
     last_name: last,

@@ -3,6 +3,7 @@ import {
   leadnodesStromverbrauch,
   leadnodesDachflaeche,
   leadnodesUmsetzung,
+  leadnodesLeadTypes,
 } from '../src/modules/marketplace/leadnodes.payload.js';
 import { leadnodesWarnings } from '../src/modules/marketplace/leadnodes-delivery.service.js';
 
@@ -116,5 +117,58 @@ describe('leadnodesWarnings', () => {
       leadnodesWarnings({ data: [{ type: 'warning', msg: ['The selected first name is invalid.', 'The phone field contains an invalid number.'] }] }),
     ).toEqual(['The selected first name is invalid.', 'The phone field contains an invalid number.']);
     expect(leadnodesWarnings({ lead_id: 1 })).toEqual([]);
+  });
+});
+
+describe('Leadnodes for other products', () => {
+  const tbLead = () =>
+    pvLead(
+      {
+        hyperion: {
+          liftTyp: 'SITZLIFT',
+          zeitrahmen: 'SOFORT',
+          eigentuemer: 'EIGENTUM',
+          treppenform: 'KURVIG',
+          etagen: 1,
+          nutzergewicht: 85,
+          besteErreichbarkeit: 'vormittags',
+          notizen: 'Bitte vorher anrufen',
+        },
+      },
+      { project_slug: 'treppenlift', project_name: 'Treppenlift', project_id: 'cccccccc-0000-0000-0000-000000000003' },
+    );
+
+  it('reads lead types from LEADNODES_LEAD_TYPES (JSON or slug:id list)', () => {
+    expect(leadnodesLeadTypes('{"treppenlift": 701}')).toEqual({ photovoltaik: 668, treppenlift: 701 });
+    expect(leadnodesLeadTypes('treppenlift:701, waermepumpe:702')).toEqual({ photovoltaik: 668, treppenlift: 701, waermepumpe: 702 });
+    expect(leadnodesLeadTypes(undefined)).toEqual({ photovoltaik: 668 });
+  });
+
+  it('needs a configured lead type for Treppenlift', () => {
+    expect(buildLeadnodesPayload(tbLead(), { photovoltaik: 668 }).errors.product).toContain('Treppenlift');
+  });
+
+  it('sends Treppenlift answers as readable text', () => {
+    const { payload, errors } = buildLeadnodesPayload(tbLead(), { photovoltaik: 668, treppenlift: 701 });
+    expect(errors).toEqual({});
+    expect(payload!.lead_type_id).toBe(701);
+    expect(payload!.custom_data.erreichbarkeit).toBe('vormittags');
+    expect(payload!.custom_data['eigentümer']).toBe('Ja');
+    expect(payload!.custom_data.info).toContain('Treppe: kurvig');
+    expect(payload!.custom_data.info).toContain('Nutzergewicht: 85 kg');
+    expect(payload!.custom_data.info).toContain('Bitte vorher anrufen');
+    // PV-only fields are not sent for other products
+    expect(payload!.custom_data.hausart).toBeUndefined();
+  });
+});
+
+describe('Leadnodes callback time', () => {
+  it('writes the callback wish in German date format', () => {
+    const lead = pvLead(
+      { hyperion: { rueckrufVon: '2026-12-01T10:00', rueckrufBis: '2026-12-01T12:00' } },
+      { project_slug: 'treppenlift', project_name: 'Treppenlift' },
+    );
+    const { payload } = buildLeadnodesPayload(lead, { treppenlift: 701 });
+    expect(payload!.custom_data.info).toContain('Rückrufwunsch: 01.12.2026 10:00 – 12:00');
   });
 });

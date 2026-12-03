@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
+import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
 import { buildLeadnodesPayload, leadnodesLeadTypes, LEADNODES_PV_LEAD_TYPE_ID } from './leadnodes.payload.js';
 
 const DEFAULT_URL = 'https://app.leadnodes.com/api/v2/lead';
@@ -183,12 +184,15 @@ export class LeadnodesDeliveryService {
   }
 
   async preview(tenantId: string, leadId: string) {
+    if (!isPlatformTenant(tenantId)) return { ready: false, errors: { integration: NOT_PLATFORM_TENANT_MESSAGE }, payload: null, lastDelivery: null };
     const lead = await this.loadLead(tenantId, leadId);
     const { payload, errors } = buildLeadnodesPayload(lead);
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.leadnodesDelivery || null };
   }
 
   async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<LeadnodesDeliveryResult> {
+    // The Leadnodes token in the environment is the platform operator's supplier account
+    if (!isPlatformTenant(tenantId)) return { leadId, ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
     const lead = await this.loadLead(tenantId, leadId);
     const last = lead.extra_data?.leadnodesDelivery;
     if (last?.ok && !opts.force) {

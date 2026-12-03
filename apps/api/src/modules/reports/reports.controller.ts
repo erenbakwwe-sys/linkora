@@ -11,14 +11,14 @@ export class ReportsController {
   @Get('user-stats')
   @ApiOperation({ summary: 'Get user statistics and conversion metrics' })
   async getUserStats(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.reportsService.getUserStats(tId);
   }
 
   @Get('talk-time')
   @ApiOperation({ summary: 'Get talk/wrap/pause time report with agent scorecard' })
   async getTalkTimeReport(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.reportsService.getTalkTimeReport(tId);
   }
 }

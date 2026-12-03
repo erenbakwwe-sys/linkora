@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { scryptSync } from 'node:crypto';
-import { DEFAULT_TENANT_ID, safeEqual } from '../../common/security/secrets.js';
+import { getPlatformTenantId, safeEqual } from '../../common/security/secrets.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -393,11 +393,9 @@ export class UsersService implements OnModuleInit {
     tenantId: string,
     dto: { username: string; email: string; role: string; team?: string; callerIdNumber?: string | null; password: string },
   ): Promise<PublicUserItem> {
-    const exists = await this.db.query(`SELECT 1 FROM users WHERE tenant_id = $1 AND LOWER(email) = LOWER($2)`, [
-      tenantId,
-      dto.email,
-    ]);
-    if (exists.rows.length > 0) {
+    // E-mail addresses are unique across all companies on the platform
+    const exists = await this.db.query(`SELECT app.email_in_use($1) AS taken`, [dto.email]);
+    if (exists.rows[0]?.taken) {
       throw new BadRequestException('Ein Benutzer mit dieser E-Mail existiert bereits.');
     }
     const [first, ...rest] = dto.username.trim().split(/\s+/);
@@ -475,7 +473,7 @@ export class UsersService implements OnModuleInit {
     return this.mapDbUser(await this.dbFindUser(tenantId, user.id));
   }
 
-  async getAllUsers(tenantId: string = DEFAULT_TENANT_ID): Promise<PublicUserItem[]> {
+  async getAllUsers(tenantId: string): Promise<PublicUserItem[]> {
     if (isDatabaseConfigured()) {
       return this.dbListUsers(tenantId);
     }
@@ -517,17 +515,17 @@ export class UsersService implements OnModuleInit {
     }
     // In-memory accounts without an explicit tenant belong to the default platform tenant
     return this.inMemoryUsers
-      .filter((u) => (u.tenantId || DEFAULT_TENANT_ID) === tenantId)
+      .filter((u) => (u.tenantId || getPlatformTenantId()) === tenantId)
       .map(toPublicUser);
   }
 
   private findInTenant(id: string, tenantId: string): UserItem | undefined {
     return this.inMemoryUsers.find(
-      (u) => (u.id === id || u.userNumber === id) && (u.tenantId || DEFAULT_TENANT_ID) === tenantId,
+      (u) => (u.id === id || u.userNumber === id) && (u.tenantId || getPlatformTenantId()) === tenantId,
     );
   }
 
-  async getFreeSystemNumbers(tenantId: string = DEFAULT_TENANT_ID): Promise<string[]> {
+  async getFreeSystemNumbers(tenantId: string): Promise<string[]> {
     let assigned: string[] = this.inMemoryUsers
       .filter((u) => u.isActive && u.callerIdNumber)
       .map((u) => u.callerIdNumber as string);

@@ -3,6 +3,9 @@ import { VipCallDeliveryService } from '../src/modules/marketplace/vipcall-deliv
 import { createHmac } from 'node:crypto';
 import { MarketplaceService, vipCallToLeadStatus } from '../src/modules/marketplace/marketplace.service.js';
 
+// 't1' is the platform operator's company: the environment keys belong to it
+process.env.PLATFORM_TENANT_ID = 't1';
+
 const leadRow = () => ({
   id: '6a1cb962-0fdf-4c9c-bfb5-6f5d0921f543',
   project_id: 'cccccccc-0000-0000-0000-000000000003',
@@ -110,6 +113,16 @@ describe('VipCallDeliveryService', () => {
   afterEach(() => {
     global.fetch = realFetch;
     delete process.env.VIPCALL_API_KEY;
+  });
+
+  it('does not let another company use the platform VIP Call key', async () => {
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as any;
+    const r = await svc.deliver('t2', id);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('nicht eingerichtet');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stored).toHaveLength(0);
   });
 
   it('reports network errors as failures (no simulated success)', async () => {

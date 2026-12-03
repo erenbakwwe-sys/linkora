@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../../common/services/database.service.js';
+import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../../common/security/secrets.js';
 import { LeadsService } from '../../leads/leads.service.js';
 import { memoryLeads } from '../../leads/ingestion.service.js';
 import { buildHyperionPayload, FieldErrors, isTreppenliftLead } from './hyperion.payload.js';
@@ -81,6 +82,10 @@ export class HyperionService {
 
   async sendLead(tenantId: string, leadId: string, actorId?: string): Promise<HyperionSendResult> {
     const lead = await this.loadLead(tenantId, leadId);
+    // The Hyperion key in the environment belongs to the platform operator's company
+    if (!isPlatformTenant(tenantId)) {
+      return { ok: false, error: 'not_configured', message: NOT_PLATFORM_TENANT_MESSAGE } as HyperionSendResult;
+    }
 
     if (!this.isConfigured()) {
       return {

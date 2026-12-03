@@ -15,7 +15,7 @@ export class AiController {
     @Body() leadDataOverride?: Record<string, any>,
     @CurrentTenant() tenantId?: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.aiService.scoreLead(tId, leadId, leadDataOverride);
   }
 
@@ -34,7 +34,7 @@ export class AiController {
   @Get('qc-queue')
   @ApiOperation({ summary: 'List low-confidence leads (<0.65) and compliance warning calls for QC reviewer' })
   async getQcQueue(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.aiService.getQcQueue(tId);
   }
 

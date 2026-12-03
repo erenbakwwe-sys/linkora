@@ -19,7 +19,7 @@ export function isPlatformTenant(tenantId: string | null | undefined): boolean {
 }
 
 export const NOT_PLATFORM_TENANT_MESSAGE =
-  'Diese Integration ist für Ihre Firma noch nicht eingerichtet. Bitte hinterlegen Sie Ihre eigenen Zugangsdaten.';
+  'Diese Integration ist für Ihre Firma noch nicht eingerichtet. Bitte hinterlegen Sie Ihre eigenen Zugangsdaten unter Administration → Integrationen.';
 
 function isProduction(): boolean {
   return process.env.NODE_ENV === 'production' || !!process.env.VERCEL;

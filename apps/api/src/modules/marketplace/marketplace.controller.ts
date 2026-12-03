@@ -1,14 +1,14 @@
 import { Controller, Get, Post, Put, Body, Param, Query, Headers, UseGuards, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/guards/user.decorator.js';
-import { getGitasisWebhookTokens, matchesAny, isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
+import { getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
 import { MarketplaceService } from './marketplace.service.js';
 import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
-import { LeadnodesDeliveryService, leadnodesToken, leadnodesDailyCaps } from './leadnodes-delivery.service.js';
-import { leadnodesLeadTypes } from './leadnodes.payload.js';
+import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
+import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
 
@@ -28,6 +28,7 @@ export class MarketplaceController {
     private readonly connectors: ConnectorsService,
     private readonly vipcall: VipCallDeliveryService,
     private readonly leadnodes: LeadnodesDeliveryService,
+    private readonly integrations: TenantIntegrationsService,
   ) {}
 
   @Get('aroundhome/leads/:id/preview')
@@ -53,9 +54,10 @@ export class MarketplaceController {
 
   @Get('leadnodes/lead-types')
   @ApiOperation({ summary: 'Projekte, für die ein Leadnodes-Lead-Typ hinterlegt ist (Slug -> Lead-Typ-ID)' })
-  leadnodesTypes(@CurrentTenant() tenantId: string) {
-    if (!isPlatformTenant(tenantId)) return { leadTypes: {}, configured: false, dailyCaps: {} };
-    return { leadTypes: leadnodesLeadTypes(), configured: !!leadnodesToken(), dailyCaps: leadnodesDailyCaps() };
+  async leadnodesTypes(@CurrentTenant() tenantId: string) {
+    const creds = await this.leadnodes.credentials(tenantId);
+    if (!creds) return { leadTypes: {}, configured: false, dailyCaps: {} };
+    return { leadTypes: creds.leadTypes, configured: true, dailyCaps: creds.dailyCaps, source: creds.source };
   }
 
   @Get('leadnodes/check')
@@ -63,17 +65,15 @@ export class MarketplaceController {
   @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Leadnodes-Zugang prüfen: Lead-Typen mit unserem Token abrufen' })
   leadnodesCheck(@CurrentTenant() tenantId: string) {
-    if (!isPlatformTenant(tenantId)) return { ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
-    return this.leadnodes.checkAccess();
+    return this.leadnodes.checkAccess(tenantId);
   }
 
   @Post('leadnodes/test-lead')
   @UseGuards(RolesGuard)
   @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Technischen PV-Test-Lead an Leadnodes senden (eigene Testnummer/-E-Mail)' })
-  leadnodesTestLead(@Body() body: { phone?: string; email?: string }, @CurrentTenant() tenantId: string) {
-    if (!isPlatformTenant(tenantId)) return { ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
-    return this.leadnodes.sendTestLead(body || {});
+  leadnodesTestLead(@Body() body: { phone?: string; email?: string; companyName?: string }, @CurrentTenant() tenantId: string) {
+    return this.leadnodes.sendTestLead(tenantId, body || {});
   }
 
   @Get('leadnodes/leads/:id/preview')
@@ -102,7 +102,18 @@ export class MarketplaceController {
   async getBuyers(@CurrentTenant() tenantId?: string) {
     const tId = tenantId;
     await this.marketplaceService.refreshBuyers(tId);
-    return this.marketplaceService.getBuyers(tId).map(redactBuyer);
+    const buyers: any[] = this.marketplaceService.getBuyers(tId).map(redactBuyer);
+    // Companies with their own access see the built-in buyers as well (without any key)
+    const ids = new Set(buyers.map((b) => b.id));
+    const ownVip = await this.integrations.vipcall(tId);
+    if (ownVip?.source === 'own' && !ids.has('buyer-aroundhome')) {
+      buyers.push({ id: 'buyer-aroundhome', name: 'Aroundhome (eigener VIP-Call-Zugang)', isActive: true, ownAccess: true });
+    }
+    const ownLn = await this.integrations.leadnodes(tId);
+    if (ownLn?.source === 'own' && !ids.has('buyer-leadnodes')) {
+      buyers.push({ id: 'buyer-leadnodes', name: 'Leadnodes (eigener Zugang)', isActive: true, ownAccess: true });
+    }
+    return buyers;
   }
 
   @Get('buyers/:id')

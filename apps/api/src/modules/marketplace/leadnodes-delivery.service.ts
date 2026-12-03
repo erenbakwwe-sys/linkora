@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
 import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
+import { LeadnodesCredentials, TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { buildLeadnodesPayload, leadnodesLeadTypes, LEADNODES_PV_LEAD_TYPE_ID } from './leadnodes.payload.js';
 
 const DEFAULT_URL = 'https://app.leadnodes.com/api/v2/lead';
@@ -13,8 +14,8 @@ export function leadnodesToken(): string {
 }
 
 /** Lead create URL; other endpoints are resolved relative to it (…/api/v2/lead/types). */
-function leadnodesUrl(suffix = ''): string {
-  return (process.env.LEADNODES_API_URL || DEFAULT_URL).replace(/\/+$/, '') + suffix;
+function leadnodesUrl(creds: LeadnodesCredentials, suffix = ''): string {
+  return (creds.apiUrl || DEFAULT_URL).replace(/\/+$/, '') + suffix;
 }
 
 /**
@@ -35,14 +36,14 @@ export function leadnodesDailyCaps(env: string | undefined = process.env.LEADNOD
   return caps;
 }
 
-async function callLeadnodes(method: 'GET' | 'POST', url: string, body?: unknown) {
+async function callLeadnodes(creds: LeadnodesCredentials, method: 'GET' | 'POST', url: string, body?: unknown) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method,
       headers: {
-        Authorization: `Bearer ${leadnodesToken()}`,
+        Authorization: `Bearer ${creds.token}`,
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -104,7 +105,23 @@ export function leadnodesWarnings(response: any): string[] {
 export class LeadnodesDeliveryService {
   private readonly logger = new Logger(LeadnodesDeliveryService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  private readonly integrations: TenantIntegrationsService;
+
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() integrations?: TenantIntegrationsService,
+  ) {
+    this.integrations = integrations || new TenantIntegrationsService(db);
+  }
+
+  /** The company's Leadnodes access (own token; the platform company may use the environment). */
+  credentials(tenantId: string) {
+    return this.integrations.leadnodes(tenantId);
+  }
+
+  private missing(tenantId: string) {
+    return isPlatformTenant(tenantId) ? 'LEADNODES_API_TOKEN ist nicht konfiguriert' : NOT_PLATFORM_TENANT_MESSAGE;
+  }
 
   private async loadLead(tenantId: string, leadId: string) {
     if (!/^[0-9a-f-]{36}$/i.test(leadId)) throw new NotFoundException('Lead nicht gefunden');
@@ -119,10 +136,11 @@ export class LeadnodesDeliveryService {
   }
 
   /** Step 1 from Leadnodes: can we read the lead types with our token? (GET /api/v2/lead/types) */
-  async checkAccess() {
-    if (!leadnodesToken()) return { ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+  async checkAccess(tenantId: string) {
+    const creds = await this.credentials(tenantId);
+    if (!creds) return { ok: false, message: this.missing(tenantId) };
     try {
-      const r = await callLeadnodes('GET', leadnodesUrl('/types'));
+      const r = await callLeadnodes(creds, 'GET', leadnodesUrl(creds, '/types'));
       const list: any[] = Array.isArray(r.response) ? r.response : Array.isArray(r.response?.data) ? r.response.data : [];
       const types = list.map((t: any) => ({ id: t?.id ?? t?.lead_type_id, name: t?.name ?? t?.title ?? t?.short_code ?? null }));
       const pv = types.some((t) => Number(t.id) === LEADNODES_PV_LEAD_TYPE_ID);
@@ -132,8 +150,8 @@ export class LeadnodesDeliveryService {
         message: r.ok ? (pv ? 'Zugang ok – Photovoltaik (668) ist freigeschaltet' : 'Zugang ok, aber Photovoltaik (668) fehlt in der Liste') : leadnodesErrorText(r.httpStatus, r.response),
         photovoltaik668: pv,
         types,
-        configuredForProjects: leadnodesLeadTypes(),
-        dailyCaps: leadnodesDailyCaps(),
+        configuredForProjects: creds.leadTypes,
+        dailyCaps: creds.dailyCaps,
         raw: r.ok && types.length === 0 ? r.response : undefined,
       };
     } catch (err: any) {
@@ -145,16 +163,17 @@ export class LeadnodesDeliveryService {
    * Step 2 from Leadnodes: technical PV test lead, marked as test, with our own contact data.
    * Not linked to any customer; no recording is sent.
    */
-  async sendTestLead(input: { phone?: string; email?: string }) {
+  async sendTestLead(tenantId: string, input: { phone?: string; email?: string; companyName?: string }) {
     const phone = String(input?.phone || '').trim();
     const email = String(input?.email || '').trim();
     if ((phone.match(/\d/g) || []).length < 6) return { ok: false, message: 'Eigene Testnummer fehlt' };
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, message: 'Eigene Test-E-Mail fehlt' };
-    if (!leadnodesToken()) return { ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+    const creds = await this.credentials(tenantId);
+    if (!creds) return { ok: false, message: this.missing(tenantId) };
     const payload = {
       lead_type_id: LEADNODES_PV_LEAD_TYPE_ID,
       first_name: 'Test',
-      last_name: 'Calendra Group',
+      last_name: String(input?.companyName || '').trim().slice(0, 80) || 'Calendra Group',
       email,
       phone,
       zip_code: '04178',
@@ -168,7 +187,7 @@ export class LeadnodesDeliveryService {
       },
     };
     try {
-      const r = await callLeadnodes('POST', leadnodesUrl(), payload);
+      const r = await callLeadnodes(creds, 'POST', leadnodesUrl(creds), payload);
       const ok = r.ok && r.response?.lead_id != null;
       this.logger.log(`Leadnodes test lead: ${ok ? `OK lead_id=${r.response.lead_id}` : `FAILED (${r.httpStatus})`}`);
       return {
@@ -184,29 +203,29 @@ export class LeadnodesDeliveryService {
   }
 
   async preview(tenantId: string, leadId: string) {
-    if (!isPlatformTenant(tenantId)) return { ready: false, errors: { integration: NOT_PLATFORM_TENANT_MESSAGE }, payload: null, lastDelivery: null };
+    const creds = await this.credentials(tenantId);
+    if (!creds) return { ready: false, errors: { integration: this.missing(tenantId) }, payload: null, lastDelivery: null };
     const lead = await this.loadLead(tenantId, leadId);
-    const { payload, errors } = buildLeadnodesPayload(lead);
+    const { payload, errors } = buildLeadnodesPayload(lead, creds.leadTypes);
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.leadnodesDelivery || null };
   }
 
   async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<LeadnodesDeliveryResult> {
-    // The Leadnodes token in the environment is the platform operator's supplier account
-    if (!isPlatformTenant(tenantId)) return { leadId, ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
+    // The company's own Leadnodes account (the environment token belongs to the platform company)
+    const creds = await this.credentials(tenantId);
+    if (!creds) return { leadId, ok: false, message: this.missing(tenantId) };
     const lead = await this.loadLead(tenantId, leadId);
     const last = lead.extra_data?.leadnodesDelivery;
     if (last?.ok && !opts.force) {
       return { leadId, ok: true, skipped: true, message: `Bereits am ${new Date(last.sentAt).toLocaleString('de-DE')} an Leadnodes gesendet` };
     }
 
-    const { payload, errors } = buildLeadnodesPayload(lead);
+    const { payload, errors } = buildLeadnodesPayload(lead, creds.leadTypes);
     if (!payload) return { leadId, ok: false, message: 'Lead unvollständig – nicht gesendet', errors };
-
-    if (!leadnodesToken()) return { leadId, ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
 
     // Daily limit per project (e.g. Treppenlift: 5 per day)
     const slug = String(lead.project_slug || '').toLowerCase();
-    const cap = leadnodesDailyCaps()[slug];
+    const cap = creds.dailyCaps[slug];
     if (cap !== undefined) {
       const sentToday = await this.db.query(
         `SELECT COUNT(*)::int AS n FROM leads l LEFT JOIN projects p ON p.id = l.project_id
@@ -227,7 +246,7 @@ export class LeadnodesDeliveryService {
     let ok = false;
     let message = '';
     try {
-      const r = await callLeadnodes('POST', leadnodesUrl(), payload);
+      const r = await callLeadnodes(creds, 'POST', leadnodesUrl(creds), payload);
       httpStatus = r.httpStatus;
       response = r.response;
       ok = r.ok && !!response && typeof response === 'object' && response.lead_id != null;

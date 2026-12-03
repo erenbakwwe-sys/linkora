@@ -758,11 +758,17 @@ export class MarketplaceService {
     body: any,
     signatureHeader?: string,
     rawBody?: string | Buffer,
-    deliveryId?: string
+    deliveryId?: string,
+    /** Webhook of one company (its own VIP Call account): only its leads, its secret, signature required. */
+    company?: { tenantId: string; secret: string },
   ) {
     const rawData = body || {};
     const eventType = rawData.event || (rawData.ping ? 'ping' : 'lead.status_changed');
-    const secret = process.env.VIPCALL_WEBHOOK_SECRET;
+    const secret = company ? company.secret : process.env.VIPCALL_WEBHOOK_SECRET;
+    const leadTenantId = company ? company.tenantId : getPlatformTenantId();
+    if (company && !company.secret) {
+      throw new UnauthorizedException('Für diese Firma ist kein VIP Call Webhook-Secret hinterlegt.');
+    }
 
     // 1. Verify X-LK-Signature if header & secret are present
     let signatureValid = true;
@@ -904,7 +910,7 @@ export class MarketplaceService {
            AND (($3::text IS NOT NULL AND id::text = $3)
             OR ($4::text IS NOT NULL AND extra_data->'aroundhomeDelivery'->'partner'->>'vipcallLeadId' = $4))
          RETURNING id, tenant_id`,
-        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null, getPlatformTenantId()],
+        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null, leadTenantId],
       );
       for (const row of res.rows) {
         await this.db

@@ -84,7 +84,8 @@
       "returns": "İadeler",
       "users": "Kullanıcılar",
       "vacation": "İzinler",
-      "platform_customers": "Firmalar (Platform)"
+      "platform_customers": "Firmalar (Platform)",
+      "integrations": "Entegrasyonlar"
     }
   },
   "dashboard": {

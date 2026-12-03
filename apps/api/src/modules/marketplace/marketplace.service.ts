@@ -19,6 +19,7 @@ import {
 } from './types.js';
 
 export const AROUNDHOME_BUYER_ID = 'buyer-aroundhome';
+export const LEADNODES_BUYER_ID = 'buyer-leadnodes';
 
 @Injectable()
 export class MarketplaceService {
@@ -41,7 +42,7 @@ export class MarketplaceService {
     this.seedDefaultGermanBuyers();
   }
 
-  /** The only built-in buyer is the real Aroundhome connection (via the VIP Call API). */
+  /** Built-in buyers: Aroundhome (via the VIP Call API) and Leadnodes (Photovoltaik, lead type 668). */
   private seedDefaultGermanBuyers() {
     const aroundhome: Buyer = {
       id: AROUNDHOME_BUYER_ID,
@@ -63,6 +64,29 @@ export class MarketplaceService {
       isActive: true,
     };
     this.inMemoryBuyers.set(aroundhome.id, aroundhome);
+    const leadnodes: Buyer = {
+      ...aroundhome,
+      id: LEADNODES_BUYER_ID,
+      name: 'Leadnodes (Photovoltaik)',
+      companyIdentifier: 'LEADNODES-PV-668',
+      postEndpoint: process.env.LEADNODES_API_URL || 'https://app.leadnodes.com/api/v2/lead',
+      signingSecret: process.env.LEADNODES_API_TOKEN || '',
+    };
+    this.inMemoryBuyers.set(leadnodes.id, leadnodes);
+    this.inMemoryCriteria.set(leadnodes.id, [
+      {
+        id: 'crit-leadnodes',
+        buyerId: leadnodes.id,
+        projectId: 'cccccccc-0000-0000-0000-000000000001',
+        projectName: 'Photovoltaik',
+        regions: ['*'],
+        minScore: 0,
+        maxScore: 100,
+        exclusivityRequired: 'EXCLUSIVE',
+        priorityWeight: 100,
+        isActive: true,
+      },
+    ]);
     this.inMemoryCriteria.set(aroundhome.id, [
       {
         id: 'crit-aroundhome',
@@ -134,6 +158,20 @@ export class MarketplaceService {
         ah.deliveredToday = c.rows[0]?.today || 0;
         ah.deliveredThisMonth = c.rows[0]?.month || 0;
         ah.totalDelivered = c.rows[0]?.total || 0;
+      }
+      const ln = await this.db.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE (extra_data->'leadnodesDelivery'->>'sentAt')::timestamptz >= date_trunc('day', NOW()))::int AS today,
+           COUNT(*) FILTER (WHERE (extra_data->'leadnodesDelivery'->>'sentAt')::timestamptz >= date_trunc('month', NOW()))::int AS month,
+           COUNT(*)::int AS total
+         FROM leads WHERE tenant_id = $1 AND extra_data->'leadnodesDelivery'->>'ok' = 'true'`,
+        [tenantId],
+      );
+      const lb = this.inMemoryBuyers.get(LEADNODES_BUYER_ID);
+      if (lb) {
+        lb.deliveredToday = ln.rows[0]?.today || 0;
+        lb.deliveredThisMonth = ln.rows[0]?.month || 0;
+        lb.totalDelivered = ln.rows[0]?.total || 0;
       }
     }
   }
@@ -230,7 +268,7 @@ export class MarketplaceService {
     if (dto.monthlyCap !== undefined) buyer.monthlyCap = dto.monthlyCap;
     if (dto.isActive !== undefined) buyer.isActive = dto.isActive;
 
-    if (isDatabaseConfigured() && id !== AROUNDHOME_BUYER_ID) {
+    if (isDatabaseConfigured() && id !== AROUNDHOME_BUYER_ID && id !== LEADNODES_BUYER_ID) {
       await this.db.query(
         `UPDATE buyers SET name = $3, post_endpoint = $4, ping_endpoint = $5, ping_enabled = $6, daily_cap = $7,
                 monthly_cap = $8, is_active = $9, signing_secret = $10, updated_at = NOW()
@@ -951,6 +989,8 @@ export class MarketplaceService {
 
     for (const buyer of this.inMemoryBuyers.values()) {
       if (!buyer.isActive || buyer.tenantId !== params.tenantId) continue;
+      // Leadnodes takes leads only by direct push (POST leadnodes/leads/:id/send), never through the auction
+      if (buyer.id === LEADNODES_BUYER_ID) continue;
       if (buyer.deliveredToday >= buyer.dailyCap) continue;
 
       const criteriaList = this.inMemoryCriteria.get(buyer.id) || [];

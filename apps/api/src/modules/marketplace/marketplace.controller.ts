@@ -7,6 +7,7 @@ import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
+import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
 import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
 
@@ -25,6 +26,7 @@ export class MarketplaceController {
     private readonly walletLedger: WalletLedgerService,
     private readonly connectors: ConnectorsService,
     private readonly vipcall: VipCallDeliveryService,
+    private readonly leadnodes: LeadnodesDeliveryService,
   ) {}
 
   @Get('aroundhome/leads/:id/preview')
@@ -46,6 +48,27 @@ export class MarketplaceController {
     @CurrentUser() user: any,
   ) {
     return this.vipcall.deliver(tenantId, id, { force: body?.force === true, actorId: user?.id });
+  }
+
+  @Get('leadnodes/leads/:id/preview')
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
+  @ApiOperation({ summary: 'Prüft, ob ein Photovoltaik-Lead vollständig für Leadnodes ist – ohne zu senden' })
+  leadnodesPreview(@Param('id') id: string, @CurrentTenant() tenantId: string) {
+    return this.leadnodes.preview(tenantId, id);
+  }
+
+  @Post('leadnodes/leads/:id/send')
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
+  @ApiOperation({ summary: 'Sendet einen Photovoltaik-Lead an Leadnodes (Lead-Typ 668)' })
+  leadnodesSend(
+    @Param('id') id: string,
+    @Body() body: { force?: boolean },
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: any,
+  ) {
+    return this.leadnodes.deliver(tenantId, id, { force: body?.force === true, actorId: user?.id });
   }
 
   @Get('buyers')

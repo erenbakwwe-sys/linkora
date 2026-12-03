@@ -169,6 +169,10 @@ const QUESTION_LABELS: Record<string, string> = {
   emTimeFrame: 'Wann wird das Elektromobil / der Elektrorollstuhl benötigt?',
 };
 
+const LEADNODES_BUYER_ID = 'buyer-leadnodes';
+const isPvLead = (l: any) =>
+  l?.project_slug === 'photovoltaik' || l?.project_id === 'cccccccc-0000-0000-0000-000000000001';
+
 export default function LeadsPage() {
   const { t, locale } = useI18n();
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -317,10 +321,12 @@ export default function LeadsPage() {
   const describeErrors = (errors?: Record<string, string>) =>
     errors ? Object.values(errors).join(', ') : '';
 
-  const handleQuickDeliver = async (lead: Lead, _buyerId?: string) => {
+  const handleQuickDeliver = async (lead: Lead, buyerId?: string) => {
     setDeliveringPartner(true);
+    const toLeadnodes = buyerId === LEADNODES_BUYER_ID;
+    const partnerName = toLeadnodes ? 'Leadnodes' : 'Aroundhome (VIP Call)';
     try {
-      const res = await fetch(`/api/marketplace/aroundhome/leads/${lead.id}/send`, {
+      const res = await fetch(`/api/marketplace/${toLeadnodes ? 'leadnodes' : 'aroundhome'}/leads/${lead.id}/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -331,11 +337,11 @@ export default function LeadsPage() {
           type: 'success',
           message: data.skipped
             ? `'${lead.first_name} ${lead.last_name}': ${data.message}`
-            : `Lead '${lead.first_name} ${lead.last_name}' an Aroundhome (VIP Call) übermittelt.`,
+            : `Lead '${lead.first_name} ${lead.last_name}' an ${partnerName} übermittelt.`,
         });
       } else {
         const detail = describeErrors(data?.errors) || data?.message || `HTTP ${res.status}`;
-        setPartnerToast({ type: 'error', message: `Nicht gesendet: ${detail}` });
+        setPartnerToast({ type: 'error', message: `Nicht an ${partnerName} gesendet: ${detail}` });
       }
       setTimeout(() => setPartnerToast(null), 6000);
       await fetchLeads();
@@ -781,6 +787,7 @@ export default function LeadsPage() {
 
                       {/* Partner Status Column */}
                       <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex flex-col items-start gap-1">
                         {lead.partnerLabel || lead.partnerCode ? (
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${partnerTone(lead.partnerCode)}`}
@@ -822,6 +829,27 @@ export default function LeadsPage() {
                             <span>An Aroundhome senden</span>
                           </button>
                         )}
+                        {isPvLead(lead) &&
+                          ((lead as any).extra_data?.leadnodesDelivery?.ok ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200"
+                              title={`Leadnodes Lead-Nr. ${(lead as any).extra_data.leadnodesDelivery.leadnodesLeadId ?? '–'}`}
+                            >
+                              <Send className="w-3 h-3" />
+                              Leadnodes: Übermittelt
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleQuickDeliver(lead, LEADNODES_BUYER_ID)}
+                              disabled={deliveringPartner}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 hover:bg-violet-50 hover:text-violet-800 text-slate-600 border border-slate-200 transition"
+                              title={(lead as any).extra_data?.leadnodesDelivery?.message || 'Photovoltaik-Lead per API an Leadnodes übermitteln'}
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>{(lead as any).extra_data?.leadnodesDelivery ? 'Leadnodes: erneut senden' : 'An Leadnodes senden'}</span>
+                            </button>
+                          ))}
+                        </div>
                       </td>
 
                       {/* Action */}
@@ -1182,6 +1210,49 @@ export default function LeadsPage() {
                     )}
 
                   </div>
+
+                  {isPvLead(leadDetail.lead) && (() => {
+                    const ln = (leadDetail.lead as any).extra_data?.leadnodesDelivery;
+                    return (
+                      <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-violet-300 uppercase tracking-wider">Leadnodes · Photovoltaik</span>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                              ln?.ok ? 'bg-violet-500/20 text-violet-200 border border-violet-400/30' : ln ? 'bg-rose-500/20 text-rose-200' : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {ln?.ok ? 'Übermittelt' : ln ? 'Fehlgeschlagen' : 'Noch nicht übermittelt'}
+                          </span>
+                        </div>
+                        {ln && (
+                          <div className="bg-white/5 rounded-lg p-3 text-xs space-y-1.5 border border-white/10">
+                            {ln.leadnodesLeadId != null && (
+                              <div className="flex justify-between text-slate-300">
+                                <span>Leadnodes Lead-Nr.:</span>
+                                <span className="font-mono text-white">{String(ln.leadnodesLeadId)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between text-slate-300">
+                              <span>{ln.ok ? 'Gesendet:' : 'Letzter Versuch:'}</span>
+                              <span>{new Date(ln.sentAt).toLocaleString('de-DE')}</span>
+                            </div>
+                            {!ln.ok && ln.message && <div className="text-rose-300">{ln.message}</div>}
+                          </div>
+                        )}
+                        {!ln?.ok && (
+                          <button
+                            onClick={() => handleQuickDeliver(leadDetail.lead, LEADNODES_BUYER_ID)}
+                            disabled={deliveringPartner}
+                            className="w-full py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 transition shadow-sm"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>{deliveringPartner ? 'Wird übermittelt…' : 'An Leadnodes senden'}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* QC Reviewer Action Panel */}
                   <div className="bg-slate-900 rounded-xl p-4 text-white space-y-3">

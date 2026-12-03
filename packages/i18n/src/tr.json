@@ -85,7 +85,8 @@
       "users": "Kullanıcılar",
       "vacation": "İzinler",
       "platform_customers": "Firmalar (Platform)",
-      "integrations": "Entegrasyonlar"
+      "integrations": "Entegrasyonlar",
+      "platform_leads": "Tüm firmaların leadleri"
     }
   },
   "dashboard": {

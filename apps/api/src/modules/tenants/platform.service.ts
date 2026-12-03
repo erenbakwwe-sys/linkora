@@ -1,7 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
-import { runAsSystem } from '../../common/services/request-context.js';
+import { runAsSystem, runAsTenant } from '../../common/services/request-context.js';
+import { LeadsService } from '../leads/leads.service.js';
 import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
 import { hashPassword } from '../../common/security/password.js';
 
@@ -50,7 +51,84 @@ export function assertPlatformAdmin(user: { tenantId?: string; role?: string } |
  */
 @Injectable()
 export class PlatformService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly leads?: LeadsService,
+  ) {}
+
+  /**
+   * Leads of all companies on the platform (not the platform company's own leads), newest first.
+   * Read-only view for the platform operator.
+   */
+  async listCustomerLeads(query: { tenantId?: string; status?: string; search?: string; page?: number; limit?: number } = {}) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
+    if (!isDatabaseConfigured()) return { data: [], meta: { page, limit, total: 0, totalPages: 1 }, companies: [] };
+    return runAsSystem(async () => {
+      const params: any[] = [];
+      let where = 'WHERE t.is_platform_customer = true';
+      if (query.tenantId && /^[0-9a-f-]{36}$/i.test(query.tenantId)) {
+        params.push(query.tenantId);
+        where += ` AND l.tenant_id = $${params.length}`;
+      }
+      if (query.status && query.status !== 'ALL') {
+        params.push(query.status);
+        where += ` AND l.status = $${params.length}`;
+      }
+      if (query.search && query.search.trim()) {
+        params.push(`%${query.search.trim()}%`);
+        const n = params.length;
+        where += ` AND (l.first_name ILIKE $${n} OR l.last_name ILIKE $${n} OR l.phone_e164 ILIKE $${n}
+                   OR l.email ILIKE $${n} OR l.city ILIKE $${n} OR l.postal_code ILIKE $${n} OR t.name ILIKE $${n})`;
+      }
+      const [rows, count, companies] = await Promise.all([
+        this.db.query(
+          `SELECT l.id, l.tenant_id, t.name AS tenant_name, l.first_name, l.last_name, l.phone_e164, l.email,
+                  l.postal_code, l.city, l.street, l.house_number, l.status, l.consent_verified, l.dnc_flag,
+                  l.created_at, p.name AS project_name, p.slug AS project_slug,
+                  (l.extra_data->'aroundhomeDelivery'->>'ok') = 'true' AS sent_aroundhome,
+                  (l.extra_data->'leadnodesDelivery'->>'ok') = 'true' AS sent_leadnodes
+             FROM leads l
+             JOIN tenants t ON t.id = l.tenant_id
+             LEFT JOIN projects p ON p.id = l.project_id
+             ${where}
+            ORDER BY l.created_at DESC
+            LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
+          params,
+        ),
+        this.db.query(`SELECT COUNT(*)::int AS total FROM leads l JOIN tenants t ON t.id = l.tenant_id ${where}`, params),
+        this.db.query(
+          `SELECT t.id, t.name, COUNT(l.id)::int AS leads,
+                  COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('day', NOW()))::int AS today
+             FROM tenants t LEFT JOIN leads l ON l.tenant_id = t.id
+            WHERE t.is_platform_customer = true
+            GROUP BY t.id, t.name ORDER BY t.name`,
+        ),
+      ]);
+      const total = count.rows[0]?.total || 0;
+      return {
+        data: rows.rows,
+        meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+        companies: companies.rows,
+      };
+    });
+  }
+
+  /** Full lead file of a lead that belongs to a company on the platform. */
+  async customerLeadDetail(leadId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(leadId || '')) throw new NotFoundException('Lead nicht gefunden.');
+    const owner = await runAsSystem(() =>
+      this.db.query(
+        `SELECT l.tenant_id, t.name FROM leads l JOIN tenants t ON t.id = l.tenant_id
+          WHERE l.id = $1 AND t.is_platform_customer = true`,
+        [leadId],
+      ),
+    );
+    const row = owner.rows[0];
+    if (!row || !this.leads) throw new NotFoundException('Lead nicht gefunden.');
+    const detail = await runAsTenant(row.tenant_id, () => this.leads!.getLeadDetail(row.tenant_id, leadId));
+    return { ...detail, company: { id: row.tenant_id, name: row.name } };
+  }
 
   async listCustomers(): Promise<PlatformCustomer[]> {
     if (!isDatabaseConfigured()) return [];

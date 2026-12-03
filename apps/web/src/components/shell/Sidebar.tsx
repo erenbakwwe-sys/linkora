@@ -146,6 +146,7 @@ export const Sidebar: React.FC = () => {
           { id: 'users', labelKey: 'menu.items.users', icon: Users, iconColor: 'text-blue-500', href: '/users' },
           { id: 'company_management', labelKey: 'menu.items.company_management', icon: Building, iconColor: 'text-emerald-600', href: '/company-management' },
           { id: 'integrations', labelKey: 'menu.items.integrations', icon: Plug, iconColor: 'text-indigo-600', href: '/integrationen', adminOnly: true },
+          { id: 'platform_leads', labelKey: 'menu.items.platform_leads', icon: Inbox, iconColor: 'text-sky-700', href: '/platform-leads', platformOnly: true },
           { id: 'platform_customers', labelKey: 'menu.items.platform_customers', icon: Network, iconColor: 'text-sky-700', href: '/platform-kunden', platformOnly: true },
           { id: 'branding', labelKey: 'menu.items.branding', icon: ImageIcon, iconColor: 'text-purple-500', href: '/branding' },
           { id: 'chat', labelKey: 'menu.items.chat', icon: MessageCircle, iconColor: 'text-sky-500', href: '/chat' },

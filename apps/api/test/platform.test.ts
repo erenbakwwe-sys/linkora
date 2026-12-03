@@ -94,3 +94,21 @@ describe('Invitations', () => {
     await expect(service(invite({ used_at: new Date().toISOString() })).acceptInvite(token, 'Sicheres-Passwort-1')).rejects.toThrow();
   });
 });
+
+describe('Leads of all companies', () => {
+  it('only reads leads of companies on the platform and filters by company', async () => {
+    const calls: any[] = [];
+    process.env.DATABASE_URL = process.env.DATABASE_URL || 'postgres://test';
+    const svc = new PlatformService({
+      query: async (sql: string, params: any[] = []) => {
+        calls.push({ sql, params });
+        return { rows: sql.includes('COUNT(*)::int AS total') ? [{ total: 1 }] : [] };
+      },
+    } as any);
+    const res = await svc.listCustomerLeads({ tenantId: '33333333-3333-3333-3333-333333333333', search: 'Muster' });
+    expect(res.meta.total).toBe(1);
+    const list = calls.find((c) => c.sql.includes('FROM leads l') && c.sql.includes('ORDER BY l.created_at DESC'));
+    expect(list.sql).toContain('t.is_platform_customer = true');
+    expect(list.params).toEqual(['33333333-3333-3333-3333-333333333333', '%Muster%']);
+  });
+});

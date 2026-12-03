@@ -113,8 +113,8 @@ export default function PlatformCustomersPage() {
               Firmen auf der Plattform
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Callcenter, die Linkora für ihr eigenes Geschäft nutzen. Jede Firma sieht nur ihre eigenen Daten – auch Sie sehen hier nur
-              Kennzahlen, keine Kundendaten.
+              Callcenter, die Linkora für ihr eigenes Geschäft nutzen. Jede Firma sieht nur ihre eigenen Daten. Ihre Leads sehen Sie als
+              Plattform-Betreiber unter „Leads aller Firmen“.
             </p>
           </div>
           <button

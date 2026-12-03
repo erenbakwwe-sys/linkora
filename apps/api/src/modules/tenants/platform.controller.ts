@@ -42,6 +42,27 @@ export class PlatformController {
     return this.platform.setActive(id, body?.isActive === true);
   }
 
+  @Get('leads')
+  @ApiOperation({ summary: 'Leads aller Firmen auf der Plattform (nur Plattform-Admins, nur lesen)' })
+  leads(
+    @CurrentUser() user: any,
+    @Query('tenantId') tenantId?: string,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    assertPlatformAdmin(user);
+    return this.platform.listCustomerLeads({ tenantId, status, search, page: Number(page), limit: Number(limit) });
+  }
+
+  @Get('leads/:id')
+  @ApiOperation({ summary: 'Lead-Akte eines Leads einer Firma (nur Plattform-Admins, nur lesen)' })
+  leadDetail(@CurrentUser() user: any, @Param('id') id: string) {
+    assertPlatformAdmin(user);
+    return this.platform.customerLeadDetail(id);
+  }
+
   @Public()
   @Get('invite')
   @ApiOperation({ summary: 'Einladungslink prüfen (öffentlich)' })

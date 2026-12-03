@@ -42,7 +42,7 @@ export class MarketplaceService {
     this.seedDefaultGermanBuyers();
   }
 
-  /** Built-in buyers: Aroundhome (via the VIP Call API) and Leadnodes (Photovoltaik, lead type 668). */
+  /** Built-in buyers: Aroundhome (via the VIP Call API) and Leadnodes (lead type per project, PV = 668). */
   private seedDefaultGermanBuyers() {
     const aroundhome: Buyer = {
       id: AROUNDHOME_BUYER_ID,
@@ -67,8 +67,8 @@ export class MarketplaceService {
     const leadnodes: Buyer = {
       ...aroundhome,
       id: LEADNODES_BUYER_ID,
-      name: 'Leadnodes (Photovoltaik)',
-      companyIdentifier: 'LEADNODES-PV-668',
+      name: 'Leadnodes',
+      companyIdentifier: 'LEADNODES',
       postEndpoint: process.env.LEADNODES_API_URL || 'https://app.leadnodes.com/api/v2/lead',
       signingSecret: process.env.LEADNODES_API_TOKEN || '',
     };
@@ -77,8 +77,8 @@ export class MarketplaceService {
       {
         id: 'crit-leadnodes',
         buyerId: leadnodes.id,
-        projectId: 'cccccccc-0000-0000-0000-000000000001',
-        projectName: 'Photovoltaik',
+        projectId: '*',
+        projectName: 'Projekte mit Leadnodes-Lead-Typ',
         regions: ['*'],
         minScore: 0,
         maxScore: 100,

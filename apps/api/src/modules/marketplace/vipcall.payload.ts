@@ -192,3 +192,20 @@ export function buildVipCallPayload(
   if (recordingUrl) payload.recording_url = recordingUrl;
   return { payload, errors: {} };
 }
+
+/** Treppenlift answers (extra_data.hyperion) as readable "Label: Wert" lines, e.g. for other buyers. */
+export function treppenliftDetails(h: Record<string, any> = {}): string[] {
+  const zeit = TB_ZEIT[h.zeitrahmen] || (TB_ZEIT_NOTE[h.zeitrahmen] || '').replace('Zeitrahmen: ', '');
+  return [
+    TB_LIFT[h.liftTyp] && `Lift: ${TB_LIFT[h.liftTyp]}`,
+    zeit && `Zeitrahmen: ${zeit}`,
+    h.eigentuemer === 'EIGENTUM' ? 'Eigentümer: ja' : h.eigentuemer === 'MIETE' ? 'Eigentümer: nein (Miete)' : '',
+    s(h.haustyp) && `Gebäude: ${s(h.haustyp)}`,
+    TB_TREPPE[h.treppenform] && `Treppe: ${TB_TREPPE[h.treppenform]}`,
+    INNEN_AUSSEN[h.innenAussen] && `Lift ${INNEN_AUSSEN[h.innenAussen]}`,
+    h.etagen && `Etagen: ${h.etagen}`,
+    h.nutzergewicht && `Nutzergewicht: ${h.nutzergewicht} kg`,
+    NUTZER[h.nutzer] && `Lift ${NUTZER[h.nutzer]}`,
+    PFLEGEGRAD[h.pflegegrad],
+  ].filter(Boolean) as string[];
+}

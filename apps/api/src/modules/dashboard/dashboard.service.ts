@@ -30,7 +30,7 @@ export class DashboardService {
     const sinceDate = since && !isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
     const where = `e.tenant_id = $1
         AND (
-          e.event_type IN ('AROUNDHOME_STATUS', 'AROUNDHOME_DELIVERY_FAILED', 'LEAD_QC_APPROVED', 'LEAD_QC_REJECTED')
+          e.event_type IN ('AROUNDHOME_STATUS', 'AROUNDHOME_DELIVERY_FAILED', 'LEADNODES_DELIVERY_FAILED', 'LEAD_QC_APPROVED', 'LEAD_QC_REJECTED')
           OR (e.event_type = 'LEAD_CREATED' AND l.batch_id IS NULL)
         )`;
     const [rows, unread] = await Promise.all([
@@ -276,6 +276,8 @@ export function describeNotification(r: any): NotificationItem {
     }
     case 'AROUNDHOME_DELIVERY_FAILED':
       return { ...base, tone: 'danger', title: 'Übermittlung an Aroundhome fehlgeschlagen', body: name };
+    case 'LEADNODES_DELIVERY_FAILED':
+      return { ...base, tone: 'danger', title: 'Übermittlung an Leadnodes fehlgeschlagen', body: `${name}${p.message ? ` – ${p.message}` : ''}` };
     case 'LEAD_QC_APPROVED':
       return { ...base, tone: 'success', title: 'QC bestätigt', body: name };
     case 'LEAD_QC_REJECTED':

@@ -6,6 +6,7 @@ import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
+import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
 import { DatabaseService } from '../../common/services/database.service.js';
 
 @Module({
@@ -16,8 +17,9 @@ import { DatabaseService } from '../../common/services/database.service.js';
     WalletLedgerService,
     ConnectorsService,
     VipCallDeliveryService,
+    LeadnodesDeliveryService,
     DatabaseService,
   ],
-  exports: [MarketplaceService, PricingEngineService, WalletLedgerService, ConnectorsService, VipCallDeliveryService],
+  exports: [MarketplaceService, PricingEngineService, WalletLedgerService, ConnectorsService, VipCallDeliveryService, LeadnodesDeliveryService],
 })
 export class MarketplaceModule {}

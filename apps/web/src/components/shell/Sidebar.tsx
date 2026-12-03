@@ -65,8 +65,10 @@ interface MenuGroup {
   items: MenuItem[];
 }
 
+const PLATFORM_TENANT_ID = process.env.NEXT_PUBLIC_PLATFORM_TENANT_ID || '11111111-1111-1111-1111-111111111111';
+
 export const Sidebar: React.FC = () => {
-  const { tenant } = useAuth();
+  const { tenant, user } = useAuth();
   const { t } = useI18n();
   const { isOpen, close } = useSidebar();
   const router = useRouter();
@@ -142,6 +144,7 @@ export const Sidebar: React.FC = () => {
         items: [
           { id: 'users', labelKey: 'menu.items.users', icon: Users, iconColor: 'text-blue-500', href: '/users' },
           { id: 'company_management', labelKey: 'menu.items.company_management', icon: Building, iconColor: 'text-emerald-600', href: '/company-management' },
+          { id: 'platform_customers', labelKey: 'menu.items.platform_customers', icon: Network, iconColor: 'text-sky-700', href: '/platform-kunden', platformOnly: true },
           { id: 'branding', labelKey: 'menu.items.branding', icon: ImageIcon, iconColor: 'text-purple-500', href: '/branding' },
           { id: 'chat', labelKey: 'menu.items.chat', icon: MessageCircle, iconColor: 'text-sky-500', href: '/chat' },
           { id: 'announcements', labelKey: 'menu.items.announcements', icon: Megaphone, iconColor: 'text-orange-500', href: '/announcements' },
@@ -170,16 +173,24 @@ export const Sidebar: React.FC = () => {
     }));
   };
 
+  // Platform administration is only shown to administrators of the platform company
+  const isPlatformAdmin =
+    (tenant?.id || user?.tenantId) === PLATFORM_TENANT_ID && ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || ''));
+  const visibleGroups = useMemo(
+    () => menuGroups.map((g) => ({ ...g, items: g.items.filter((item: any) => !item.platformOnly || isPlatformAdmin) })),
+    [menuGroups, isPlatformAdmin],
+  );
+
   const filteredGroups = useMemo(() => {
-    if (!searchQuery.trim()) return menuGroups;
+    if (!searchQuery.trim()) return visibleGroups;
     const q = searchQuery.toLowerCase();
-    return menuGroups
+    return visibleGroups
       .map((g) => ({
         ...g,
         items: g.items.filter((item) => t(item.labelKey).toLowerCase().includes(q)),
       }))
       .filter((g) => g.items.length > 0);
-  }, [menuGroups, searchQuery, t]);
+  }, [visibleGroups, searchQuery, t]);
 
   const isCurrentActive = (href: string, id: string) => {
     if (id === 'dashboard') return pathname === '/dashboard' || pathname === '/';

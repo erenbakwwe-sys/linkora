@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/dashboard/', '/call-screen/', '/leads/', '/api/'],
+      disallow: ['/dashboard/', '/call-screen/', '/leads/', '/api/', '/einladung'],
     },
     sitemap: 'https://linkora.io/sitemap.xml',
   };

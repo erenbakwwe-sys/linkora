@@ -62,7 +62,7 @@ export class ProjectsService {
     }
     const [tenant, projects, teams, stats] = await Promise.all([
       this.db.query(`SELECT name FROM tenants WHERE id = $1`, [tenantId]),
-      this.db.query(`SELECT id, name FROM projects WHERE tenant_id = $1 AND is_active = true ORDER BY name`, [tenantId]),
+      this.db.query(`SELECT id, name FROM projects WHERE (tenant_id = $1 OR is_template) AND is_active = true ORDER BY name`, [tenantId]),
       this.db.query(
         `SELECT DISTINCT team FROM users WHERE tenant_id = $1 AND team IS NOT NULL AND team <> '' AND team <> '—' ORDER BY team`,
         [tenantId],
@@ -143,7 +143,7 @@ export class ProjectsService {
   async listProjects(tenantId: string) {
     if (!isDatabaseConfigured()) return [];
     const res = await this.db.query(
-      `SELECT id, name, slug, description, icon, is_active FROM projects WHERE tenant_id = $1 AND is_active = true ORDER BY name ASC`,
+      `SELECT id, name, slug, description, icon, is_active FROM projects WHERE (tenant_id = $1 OR is_template) AND is_active = true ORDER BY name ASC`,
       [tenantId],
     );
     return res.rows;

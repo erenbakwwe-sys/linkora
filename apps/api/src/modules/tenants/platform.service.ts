@@ -1,0 +1,242 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
+import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
+import { runAsSystem } from '../../common/services/request-context.js';
+import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
+import { hashPassword } from '../../common/security/password.js';
+
+/** Invitation links are valid for 7 days. */
+const INVITE_DAYS = 7;
+
+export interface PlatformCustomer {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  createdAt: string;
+  users: number;
+  activeUsers: number;
+  leads: number;
+  admin: { name: string; email: string; accepted: boolean; inviteExpiresAt: string | null } | null;
+}
+
+export const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+export function slugify(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60) || 'firma'
+  );
+}
+
+/** Only administrators of the platform company may manage other companies. */
+export function assertPlatformAdmin(user: { tenantId?: string; role?: string } | undefined) {
+  if (!user || !isPlatformTenant(user.tenantId) || !['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user.role))) {
+    throw new ForbiddenException('Nur Administratoren der Plattform dürfen Firmen verwalten.');
+  }
+}
+
+/**
+ * Companies that use Linkora for their own call center (independent tenants, invite only).
+ * They are top-level tenants: no other company – including the platform operator – sees their data
+ * through row level security. The operator only sees counts here.
+ */
+@Injectable()
+export class PlatformService {
+  constructor(private readonly db: DatabaseService) {}
+
+  async listCustomers(): Promise<PlatformCustomer[]> {
+    if (!isDatabaseConfigured()) return [];
+    return runAsSystem(async () => {
+      const res = await this.db.query(
+        `SELECT t.id, t.name, t.slug, t.is_active, t.created_at,
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id)::int AS users,
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.is_active)::int AS active_users,
+                (SELECT COUNT(*) FROM leads l WHERE l.tenant_id = t.id)::int AS leads,
+                a.email AS admin_email, COALESCE(a.display_name, TRIM(a.first_name || ' ' || a.last_name)) AS admin_name,
+                a.is_active AS admin_active,
+                (SELECT MAX(i.expires_at) FROM user_invites i WHERE i.user_id = a.id AND i.used_at IS NULL) AS invite_expires_at
+           FROM tenants t
+           LEFT JOIN LATERAL (
+             SELECT u.* FROM users u
+               JOIN user_roles ur ON ur.user_id = u.id AND ur.tenant_id = u.tenant_id
+               JOIN roles r ON r.id = ur.role_id AND r.slug = 'COMPANY_ADMIN'
+              WHERE u.tenant_id = t.id ORDER BY u.created_at LIMIT 1
+           ) a ON true
+          WHERE t.is_platform_customer = true
+          ORDER BY t.created_at DESC`,
+      );
+      return res.rows.map((r: any) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        isActive: r.is_active,
+        createdAt: new Date(r.created_at).toISOString(),
+        users: r.users,
+        activeUsers: r.active_users,
+        leads: r.leads,
+        admin: r.admin_email
+          ? {
+              name: r.admin_name,
+              email: r.admin_email,
+              accepted: !!r.admin_active,
+              inviteExpiresAt: r.invite_expires_at ? new Date(r.invite_expires_at).toISOString() : null,
+            }
+          : null,
+      }));
+    });
+  }
+
+  /** Creates the company, its wallet and call outcomes, and an invited (inactive) administrator. */
+  async createCustomer(input: { name?: string; adminName?: string; adminEmail?: string }, createdBy?: string) {
+    const name = String(input?.name || '').trim();
+    const adminName = String(input?.adminName || '').trim();
+    const adminEmail = String(input?.adminEmail || '').trim().toLowerCase();
+    if (name.length < 2) throw new BadRequestException('Firmenname ist erforderlich.');
+    if (adminName.length < 2) throw new BadRequestException('Name des Firmen-Admins ist erforderlich.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adminEmail)) throw new BadRequestException('Gültige E-Mail des Firmen-Admins ist erforderlich.');
+    if (!isDatabaseConfigured()) throw new BadRequestException('Keine Datenbank konfiguriert.');
+
+    return runAsSystem(async () => {
+      const taken = await this.db.query(`SELECT app.email_in_use($1) AS taken`, [adminEmail]);
+      if (taken.rows[0]?.taken) throw new BadRequestException('Diese E-Mail-Adresse wird bereits verwendet.');
+
+      let slug = slugify(name);
+      const slugTaken = await this.db.query(`SELECT 1 FROM tenants WHERE slug = $1`, [slug]);
+      if (slugTaken.rows.length) slug = `${slug}-${randomBytes(3).toString('hex')}`;
+
+      const platform = await this.db.query(`SELECT minute_rate_eur, low_balance_threshold_eur FROM tenants WHERE id = $1`, [
+        getPlatformTenantId(),
+      ]);
+      const t = await this.db.query(
+        `INSERT INTO tenants (parent_tenant_id, name, slug, type, branding, minute_rate_eur, low_balance_threshold_eur, is_platform_customer)
+         VALUES (NULL, $1, $2, 'AGENCY_PARENT', $3, $4, $5, true) RETURNING id`,
+        [
+          name,
+          slug,
+          JSON.stringify({ brand_name: name, primary_color: '#0b1220', logo_url: null }),
+          platform.rows[0]?.minute_rate_eur ?? 0.04,
+          platform.rows[0]?.low_balance_threshold_eur ?? 10,
+        ],
+      );
+      const tenantId = t.rows[0].id;
+      await this.db.query(`INSERT INTO wallets (tenant_id, balance, currency) VALUES ($1, 0, 'EUR') ON CONFLICT (tenant_id) DO NOTHING`, [
+        tenantId,
+      ]);
+      // Call outcomes for the shared standard products, copied from the platform company
+      await this.db.query(
+        `INSERT INTO wrapup_codes (tenant_id, project_id, code, label, category, counts_as_conversion)
+         SELECT $1, w.project_id, w.code, w.label, w.category, w.counts_as_conversion
+           FROM wrapup_codes w JOIN projects p ON p.id = w.project_id AND p.is_template
+          WHERE w.tenant_id = $2`,
+        [tenantId, getPlatformTenantId()],
+      );
+
+      const [first, ...rest] = adminName.split(/\s+/);
+      // No usable password until the invitation is accepted
+      const u = await this.db.query(
+        `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, default_mode, display_name, is_active)
+         VALUES ($1, $2, $3, $4, $5, 'MANAGER', $6, false) RETURNING id`,
+        [tenantId, adminEmail, hashPassword(randomBytes(32).toString('hex')), first, rest.join(' '), adminName],
+      );
+      await this.db.query(
+        `INSERT INTO user_roles (user_id, role_id, tenant_id)
+         SELECT $1, r.id, $2 FROM roles r WHERE r.slug = 'COMPANY_ADMIN' AND r.tenant_id IS NULL`,
+        [u.rows[0].id, tenantId],
+      );
+      const invite = await this.issueInvite(tenantId, u.rows[0].id, createdBy);
+      return { tenantId, slug, adminEmail, ...invite };
+    });
+  }
+
+  /** New invitation link for the company's administrator (older open links stop working). */
+  async reinvite(tenantId: string, createdBy?: string) {
+    return runAsSystem(async () => {
+      const a = await this.db.query(
+        `SELECT u.id, u.is_active FROM users u
+           JOIN user_roles ur ON ur.user_id = u.id AND ur.tenant_id = u.tenant_id
+           JOIN roles r ON r.id = ur.role_id AND r.slug = 'COMPANY_ADMIN'
+           JOIN tenants t ON t.id = u.tenant_id AND t.is_platform_customer
+          WHERE u.tenant_id = $1 ORDER BY u.created_at LIMIT 1`,
+        [tenantId],
+      );
+      if (!a.rows[0]) throw new NotFoundException('Firma oder Firmen-Admin nicht gefunden.');
+      if (a.rows[0].is_active) throw new BadRequestException('Der Firmen-Admin hat die Einladung bereits angenommen.');
+      return this.issueInvite(tenantId, a.rows[0].id, createdBy);
+    });
+  }
+
+  async setActive(tenantId: string, isActive: boolean) {
+    return runAsSystem(async () => {
+      const res = await this.db.query(
+        `UPDATE tenants SET is_active = $2, updated_at = NOW() WHERE id = $1 AND is_platform_customer RETURNING id`,
+        [tenantId, !!isActive],
+      );
+      if (!res.rows[0]) throw new NotFoundException('Firma nicht gefunden.');
+      return { id: tenantId, isActive: !!isActive };
+    });
+  }
+
+  private async issueInvite(tenantId: string, userId: string, createdBy?: string) {
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 3600 * 1000);
+    await this.db.query(`UPDATE user_invites SET expires_at = NOW() WHERE user_id = $1 AND used_at IS NULL AND expires_at > NOW()`, [userId]);
+    await this.db.query(
+      `INSERT INTO user_invites (tenant_id, user_id, token_hash, expires_at, created_by) VALUES ($1, $2, $3, $4, $5)`,
+      [tenantId, userId, sha256(token), expiresAt, createdBy && /^[0-9a-f-]{36}$/i.test(createdBy) ? createdBy : null],
+    );
+    return { invitePath: `/einladung?token=${token}`, inviteExpiresAt: expiresAt.toISOString() };
+  }
+
+  // ------------------------------------------------------------------ invitation (public)
+
+  private async findInvite(token: string) {
+    if (!token || token.length < 20) return null;
+    const res = await this.db.query(
+      `SELECT i.id, i.user_id, i.tenant_id, i.expires_at, i.used_at, u.email,
+              COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name)) AS name, t.name AS tenant_name, t.is_active AS tenant_active
+         FROM user_invites i JOIN users u ON u.id = i.user_id JOIN tenants t ON t.id = i.tenant_id
+        WHERE i.token_hash = $1`,
+      [sha256(token)],
+    );
+    return res.rows[0] || null;
+  }
+
+  async describeInvite(token: string) {
+    return runAsSystem(async () => {
+      const inv = await this.findInvite(token);
+      if (!inv) return { valid: false, reason: 'Einladungslink ungültig.' };
+      if (inv.used_at) return { valid: false, reason: 'Diese Einladung wurde bereits angenommen. Bitte normal anmelden.' };
+      if (new Date(inv.expires_at) < new Date()) return { valid: false, reason: 'Der Einladungslink ist abgelaufen. Bitte einen neuen anfordern.' };
+      if (!inv.tenant_active) return { valid: false, reason: 'Diese Firma ist deaktiviert.' };
+      return { valid: true, email: inv.email, name: inv.name, tenantName: inv.tenant_name };
+    });
+  }
+
+  /** Sets the password, activates the account and uses up the link. Returns the e-mail for login. */
+  async acceptInvite(token: string, password: string) {
+    const pwd = String(password || '');
+    if (pwd.length < 10) throw new BadRequestException('Das Passwort muss mindestens 10 Zeichen lang sein.');
+    return runAsSystem(async () => {
+      const inv = await this.findInvite(token);
+      if (!inv || inv.used_at || new Date(inv.expires_at) < new Date() || !inv.tenant_active) {
+        throw new BadRequestException('Einladungslink ungültig oder abgelaufen.');
+      }
+      // Marking the link as used first makes a second, parallel use fail
+      const used = await this.db.query(`UPDATE user_invites SET used_at = NOW() WHERE id = $1 AND used_at IS NULL RETURNING id`, [inv.id]);
+      if (!used.rows[0]) throw new BadRequestException('Einladungslink ungültig oder abgelaufen.');
+      await this.db.query(`UPDATE users SET password_hash = $2, is_active = true, updated_at = NOW() WHERE id = $1`, [
+        inv.user_id,
+        hashPassword(pwd),
+      ]);
+      return { email: inv.email };
+    });
+  }
+}

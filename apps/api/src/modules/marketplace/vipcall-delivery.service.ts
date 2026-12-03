@@ -1,7 +1,8 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
 import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
+import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { vipCallToLeadStatus } from './vipcall.status.js';
 import { buildVipCallPayload } from './vipcall.payload.js';
 
@@ -28,7 +29,19 @@ export interface VipCallDeliveryResult {
 export class VipCallDeliveryService {
   private readonly logger = new Logger(VipCallDeliveryService.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  private readonly integrations: TenantIntegrationsService;
+
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() integrations?: TenantIntegrationsService,
+  ) {
+    this.integrations = integrations || new TenantIntegrationsService(db);
+  }
+
+  /** Message when the company has no VIP Call access (own credentials or, for the platform, env). */
+  private missing(tenantId: string) {
+    return isPlatformTenant(tenantId) ? 'VIPCALL_API_KEY ist nicht konfiguriert' : NOT_PLATFORM_TENANT_MESSAGE;
+  }
 
   private async loadLead(tenantId: string, leadId: string) {
     if (!/^[0-9a-f-]{36}$/i.test(leadId)) throw new NotFoundException('Lead nicht gefunden');
@@ -47,15 +60,18 @@ export class VipCallDeliveryService {
   }
 
   async preview(tenantId: string, leadId: string) {
-    if (!isPlatformTenant(tenantId)) return { ready: false, errors: { integration: NOT_PLATFORM_TENANT_MESSAGE }, payload: null, lastDelivery: null };
+    if (!(await this.integrations.vipcall(tenantId))) {
+      return { ready: false, errors: { integration: this.missing(tenantId) }, payload: null, lastDelivery: null };
+    }
     const { lead, provenance } = await this.loadLead(tenantId, leadId);
     const { payload, errors } = buildVipCallPayload(lead, provenance);
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.aroundhomeDelivery || null };
   }
 
   async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<VipCallDeliveryResult> {
-    // The VIP Call key in the environment is the platform operator's contract
-    if (!isPlatformTenant(tenantId)) return { leadId, ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
+    // The company's own VIP Call access; the platform company may still use the environment key
+    const creds = await this.integrations.vipcall(tenantId);
+    if (!creds) return { leadId, ok: false, message: this.missing(tenantId) };
     const { lead, provenance } = await this.loadLead(tenantId, leadId);
     const last = lead.extra_data?.aroundhomeDelivery;
     if (last?.ok && !opts.force) {
@@ -67,10 +83,7 @@ export class VipCallDeliveryService {
       return { leadId, ok: false, message: 'Lead unvollständig – nicht gesendet', errors };
     }
 
-    const apiKey = process.env.VIPCALL_API_KEY;
-    if (!apiKey) {
-      return { leadId, ok: false, message: 'VIPCALL_API_KEY ist nicht konfiguriert' };
-    }
+    const apiKey = creds.apiKey;
 
     let httpStatus = 0;
     let response: any = null;
@@ -80,7 +93,7 @@ export class VipCallDeliveryService {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
       try {
-        const res = await fetch(process.env.VIPCALL_API_URL || DEFAULT_URL, {
+        const res = await fetch(creds.apiUrl || DEFAULT_URL, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${apiKey}`,

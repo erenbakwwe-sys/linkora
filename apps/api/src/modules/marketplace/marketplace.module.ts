@@ -8,8 +8,10 @@ import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
 import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
 import { DatabaseService } from '../../common/services/database.service.js';
+import { IntegrationsModule } from '../integrations/integrations.module.js';
 
 @Module({
+  imports: [IntegrationsModule],
   controllers: [MarketplaceController, WebhooksController, VipCallWebhookController],
   providers: [
     MarketplaceService,

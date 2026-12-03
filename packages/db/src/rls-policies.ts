@@ -183,4 +183,27 @@ BEGIN
     END IF;
 END;
 $inv$;
+
+-- Each company's own buyer / telephony credentials. Secrets are AES-256-GCM encrypted by the API.
+CREATE TABLE IF NOT EXISTS tenant_integrations (
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    provider VARCHAR(30) NOT NULL,
+    settings JSONB NOT NULL DEFAULT '{}',
+    secrets_enc TEXT,
+    updated_by UUID,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, provider)
+);
+ALTER TABLE tenant_integrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_integrations FORCE ROW LEVEL SECURITY;
+DO $ti$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'tenant_integrations' AND policyname = 'tenant_integrations_own') THEN
+        -- strictly the company itself (not a parent company)
+        CREATE POLICY tenant_integrations_own ON tenant_integrations FOR ALL
+            USING (app.rls_bypass() OR tenant_id = app.current_tenant_id())
+            WITH CHECK (app.rls_bypass() OR tenant_id = app.current_tenant_id());
+    END IF;
+END;
+$ti$;
 `;

@@ -7,6 +7,7 @@ import { CampaignsService } from './campaigns.service.js';
 import { AutoDialService } from './auto-dial.service.js';
 import { RecordingsService } from './recordings.service.js';
 import { isPlatformTenant } from '../../common/security/secrets.js';
+import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 
 @ApiTags('Dialer & Agent Workspace')
 @Controller('dialer')
@@ -14,14 +15,33 @@ export class DialerController {
   constructor(
     private readonly dialerService: DialerService,
     private readonly agentStateService: AgentStateService,
+    private readonly integrations: TenantIntegrationsService,
   ) {}
 
   @Get('trunk-info')
   @ApiOperation({ summary: 'Get active SIP Trunk credentials and softphone configuration' })
-  getTrunkInfo(@CurrentTenant() tenantId: string) {
+  async getTrunkInfo(@CurrentTenant() tenantId: string) {
+    // The company's own SIP line (Administration → Integrationen)
+    const own = await this.integrations.sip(tenantId);
+    if (own) {
+      return {
+        provider: 'EIGENER_SIP_TRUNK',
+        accountName: 'Eigener SIP-Trunk',
+        configured: true,
+        sipServer: own.sipServer,
+        sipPort: own.sipPort,
+        username: own.username,
+        password: own.password,
+        realm: own.realm,
+        callerId: own.callerId,
+        callerIdFormatted: own.callerId,
+        transport: own.transport,
+        outboundDialFormat: '+[Ländervorwahl][Nummer] (z. B. +49301234567)',
+      };
+    }
     // The SIP trunk in the environment is the platform operator's own line
     if (!isPlatformTenant(tenantId)) {
-      return { configured: false, message: 'Für Ihre Firma ist noch kein eigener SIP-Trunk eingerichtet.' };
+      return { configured: false, message: 'Für Ihre Firma ist noch kein eigener SIP-Trunk eingerichtet (Administration → Integrationen).' };
     }
     return this.dialerService.getTrunkConfig();
   }

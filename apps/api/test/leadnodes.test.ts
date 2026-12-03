@@ -210,8 +210,8 @@ describe('Leadnodes delivery service', () => {
     }) as any;
     const svc = new LeadnodesDeliveryService({ query: async () => ({ rows: [] }) } as any);
 
-    expect((await svc.sendTestLead({ phone: '', email: 'x@y.de' })).ok).toBe(false);
-    const res = await svc.sendTestLead({ phone: '+49 170 0000000', email: 'test@calendra.example' });
+    expect((await svc.sendTestLead('11111111-1111-1111-1111-111111111111', { phone: '', email: 'x@y.de' })).ok).toBe(false);
+    const res = await svc.sendTestLead('11111111-1111-1111-1111-111111111111', { phone: '+49 170 0000000', email: 'test@calendra.example' });
     expect(res).toMatchObject({ ok: true, leadId: 4711 });
     expect(calls[0].url).toBe('https://app.leadnodes.com/api/v2/lead');
     expect(calls[0].init.headers.Authorization).toBe('Bearer abc|token');
@@ -228,7 +228,7 @@ describe('Leadnodes delivery service', () => {
       return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 668, name: 'Photovoltaik' }] }) };
     }) as any;
     const svc = new LeadnodesDeliveryService({ query: async () => ({ rows: [] }) } as any);
-    const res = await svc.checkAccess();
+    const res = await svc.checkAccess('11111111-1111-1111-1111-111111111111');
     expect(res).toMatchObject({ ok: true, photovoltaik668: true, types: [{ id: 668, name: 'Photovoltaik' }] });
   });
 

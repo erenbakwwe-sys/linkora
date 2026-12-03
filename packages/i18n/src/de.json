@@ -84,7 +84,8 @@
       "returns": "Reklamationen",
       "users": "Benutzer",
       "vacation": "Urlaub",
-      "platform_customers": "Firmen (Plattform)"
+      "platform_customers": "Firmen (Plattform)",
+      "integrations": "Integrationen"
     }
   },
   "dashboard": {

@@ -3,6 +3,7 @@ import { DatabaseService } from '../../common/services/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { LeadsModule } from '../leads/leads.module.js';
 import { MarketplaceModule } from '../marketplace/marketplace.module.js';
+import { IntegrationsModule } from '../integrations/integrations.module.js';
 import { LiveGateway } from '../gateway/live.gateway.js';
 import {
   DialerController,
@@ -17,7 +18,7 @@ import { AutoDialService } from './auto-dial.service.js';
 import { RecordingsService } from './recordings.service.js';
 
 @Module({
-  imports: [LeadsModule, MarketplaceModule],
+  imports: [LeadsModule, MarketplaceModule, IntegrationsModule],
   controllers: [
     DialerController,
     CampaignsController,

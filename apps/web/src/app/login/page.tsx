@@ -13,7 +13,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [tenantSlug, setTenantSlug] = useState('linkora');
+  // Optional: only needed when a name exists in several companies (the e-mail is unique)
+  const [tenantSlug, setTenantSlug] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -197,7 +198,7 @@ export default function LoginPage() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isTr ? 'Şirket Kodu / Mandant' : isEn ? 'Company / Tenant Slug' : 'Mandant / Firma'}
+                {isTr ? 'Şirket Kodu (isteğe bağlı)' : isEn ? 'Company code (optional)' : 'Firmenkennung (optional)'}
               </label>
               <div className="relative group">
                 <Building className="w-4 h-4 text-slate-400 group-focus-within:text-sky-400 absolute left-3.5 top-3 transition-colors" />
@@ -205,7 +206,7 @@ export default function LoginPage() {
                   type="text"
                   value={tenantSlug}
                   onChange={(e) => setTenantSlug(e.target.value)}
-                  placeholder="linkora"
+                  placeholder={isTr ? 'Gerekmez – e-posta ile giriş' : isEn ? 'Not needed when logging in by e-mail' : 'Nicht nötig bei Anmeldung mit E-Mail'}
                   className="w-full bg-[#11192e] border border-slate-700/80 rounded-xl pl-10 pr-3 py-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-400 transition-all duration-200 shadow-inner"
                 />
               </div>

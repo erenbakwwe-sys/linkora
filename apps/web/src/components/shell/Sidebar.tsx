@@ -32,6 +32,7 @@ import {
   Users,
   UserPlus,
   Network,
+  Plug,
   Building,
   Image as ImageIcon,
   MessageCircle,
@@ -144,6 +145,7 @@ export const Sidebar: React.FC = () => {
         items: [
           { id: 'users', labelKey: 'menu.items.users', icon: Users, iconColor: 'text-blue-500', href: '/users' },
           { id: 'company_management', labelKey: 'menu.items.company_management', icon: Building, iconColor: 'text-emerald-600', href: '/company-management' },
+          { id: 'integrations', labelKey: 'menu.items.integrations', icon: Plug, iconColor: 'text-indigo-600', href: '/integrationen', adminOnly: true },
           { id: 'platform_customers', labelKey: 'menu.items.platform_customers', icon: Network, iconColor: 'text-sky-700', href: '/platform-kunden', platformOnly: true },
           { id: 'branding', labelKey: 'menu.items.branding', icon: ImageIcon, iconColor: 'text-purple-500', href: '/branding' },
           { id: 'chat', labelKey: 'menu.items.chat', icon: MessageCircle, iconColor: 'text-sky-500', href: '/chat' },
@@ -176,9 +178,10 @@ export const Sidebar: React.FC = () => {
   // Platform administration is only shown to administrators of the platform company
   const isPlatformAdmin =
     (tenant?.id || user?.tenantId) === PLATFORM_TENANT_ID && ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || ''));
+  const isAdmin = ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || ''));
   const visibleGroups = useMemo(
-    () => menuGroups.map((g) => ({ ...g, items: g.items.filter((item: any) => !item.platformOnly || isPlatformAdmin) })),
-    [menuGroups, isPlatformAdmin],
+    () => menuGroups.map((g) => ({ ...g, items: g.items.filter((item: any) => (!item.platformOnly || isPlatformAdmin) && (!item.adminOnly || isAdmin)) })),
+    [menuGroups, isPlatformAdmin, isAdmin],
   );
 
   const filteredGroups = useMemo(() => {

@@ -84,7 +84,8 @@
       "returns": "Returns",
       "users": "Users",
       "vacation": "Vacation",
-      "platform_customers": "Companies (Platform)"
+      "platform_customers": "Companies (Platform)",
+      "integrations": "Integrations"
     }
   },
   "dashboard": {

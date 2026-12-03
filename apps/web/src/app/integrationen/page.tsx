@@ -83,8 +83,13 @@ export default function IntegrationsPage() {
     });
   };
 
+  const [viaPlatform, setViaPlatform] = useState(false);
   useEffect(() => {
     load();
+    fetch('/api/marketplace/delivery-mode')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setViaPlatform(!!d?.viaPlatform))
+      .catch(() => {});
   }, []);
 
   const save = async (provider: Provider, body: Record<string, any>) => {
@@ -152,6 +157,12 @@ export default function IntegrationsPage() {
         {error && (
           <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> {error}
+          </div>
+        )}
+        {viaPlatform && (
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            Ihre Leads werden über Calendra an Aroundhome und Leadnodes weitergeleitet. Eigene Zugänge zu Abnehmern werden derzeit nicht verwendet;
+            die Telefonleitung (SIP) gilt weiterhin.
           </div>
         )}
         {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}

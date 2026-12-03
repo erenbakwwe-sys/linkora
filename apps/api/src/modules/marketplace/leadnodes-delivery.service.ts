@@ -235,6 +235,9 @@ export class LeadnodesDeliveryService {
   ): Promise<LeadnodesDeliveryResult> {
     const via = !!opts.viaPlatform;
     const storeKey = via ? 'platformLeadnodes' : 'leadnodesDelivery';
+    if (!via && (await this.integrations.deliveryMode(tenantId)).viaPlatform) {
+      return { leadId, ok: false, message: 'Ihre Leads werden über Calendra an die Abnehmer weitergeleitet. Direktversand ist für Ihre Firma nicht freigeschaltet.' };
+    }
     // The company's own Leadnodes account (the environment token belongs to the platform company)
     const creds = await this.credentials(via ? getPlatformTenantId() : tenantId);
     if (!creds) return { leadId, ok: false, message: this.missing(via ? getPlatformTenantId() : tenantId) };

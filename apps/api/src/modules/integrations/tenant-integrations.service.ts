@@ -101,6 +101,22 @@ export class TenantIntegrationsService {
     return { settings: (r.settings || {}) as Record<string, any>, secrets: decryptJson(r.secrets_enc) || {}, updatedAt: r.updated_at };
   }
 
+  /**
+   * Companies on the platform send their leads through the platform operator unless the operator
+   * allowed them to deliver to buyers themselves (tenants.direct_delivery_allowed).
+   */
+  async deliveryMode(tenantId: string): Promise<{ direct: boolean; viaPlatform: boolean }> {
+    if (!this.db || !isDatabaseConfigured() || !tenantId || isPlatformTenant(tenantId)) return { direct: true, viaPlatform: false };
+    try {
+      const r = await this.db.query(`SELECT is_platform_customer, direct_delivery_allowed FROM tenants WHERE id = $1`, [tenantId]);
+      const t = r.rows[0];
+      const viaPlatform = !!t?.is_platform_customer && !t?.direct_delivery_allowed;
+      return { direct: !viaPlatform, viaPlatform };
+    } catch {
+      return { direct: true, viaPlatform: false };
+    }
+  }
+
   async vipcall(tenantId: string): Promise<VipCallCredentials | null> {
     const o = await this.own(tenantId, 'vipcall');
     if (o?.secrets.apiKey) {

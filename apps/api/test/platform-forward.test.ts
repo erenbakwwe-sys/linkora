@@ -94,3 +94,56 @@ describe('Forwarding company leads with the platform contract', () => {
     }
   });
 });
+
+describe('Status of company leads is decided by the platform', () => {
+  const FIRMA2 = '44444444-4444-4444-4444-444444444444';
+  const make = () => {
+    const calls: any[] = [];
+    const db = {
+      query: async (sql: string, params: any[] = []) => {
+        calls.push({ sql, params });
+        if (sql.includes('l.id = ANY($1::uuid[])')) return { rows: [{ id: LEAD, tenant_id: FIRMA2 }] };
+        if (sql.trim().startsWith('UPDATE leads')) return { rows: [], rowCount: 1 };
+        return { rows: [] };
+      },
+    };
+    return { svc: new PlatformService(db as any), calls };
+  };
+
+  it('sets the status the company sees and records the decision', async () => {
+    const { svc, calls } = make();
+    const res = await svc.reviewLeads([LEAD], 'sold', undefined, { email: 'chef@calendra.example' });
+    expect(res).toMatchObject({ updated: 1, decision: 'SOLD', label: 'Verkauft' });
+    const upd = calls.find((c) => c.sql.trim().startsWith('UPDATE leads'));
+    expect(upd.params.slice(0, 3)).toEqual([LEAD, FIRMA2, 'SOLD']);
+    expect(JSON.parse(upd.params[3])).toMatchObject({ decision: 'SOLD', label: 'Verkauft', by: 'chef@calendra.example' });
+    expect(calls.some((c) => c.sql.includes("'PLATFORM_REVIEW'"))).toBe(true);
+  });
+
+  it('needs a reason for Storno and Rückfrage', async () => {
+    const { svc } = make();
+    await expect(svc.reviewLeads([LEAD], 'STORNO')).rejects.toThrow('Begründung');
+    await expect(svc.reviewLeads([LEAD], 'RETURNED', 'x')).rejects.toThrow('Begründung');
+    await expect(svc.reviewLeads([LEAD], 'IRGENDWAS')).rejects.toThrow('Unbekannte');
+    const ok = await svc.reviewLeads([LEAD], 'STORNO', 'Kunde nicht erreichbar');
+    expect(ok.label).toBe('Storno');
+  });
+});
+
+describe('Companies working through the platform', () => {
+  it('cannot send directly or set the status themselves', async () => {
+    process.env.DATABASE_URL = 'postgres://test';
+    process.env.VIPCALL_API_KEY = 'k';
+    const tenantRow = { is_platform_customer: true, direct_delivery_allowed: false };
+    const db = { query: async (sql: string) => (sql.includes('FROM tenants WHERE id') ? { rows: [tenantRow] } : { rows: [] }) };
+    const r = await new VipCallDeliveryService(db as any).deliver(FIRMA, LEAD);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('über Calendra');
+    const { LeadsService } = await import('../src/modules/leads/leads.service.js');
+    const leads = new (LeadsService as any)(db, { log: async () => undefined });
+    await expect(leads.handleQcAction(FIRMA, LEAD, { action: 'APPROVE', reason: 'ok' }, { id: 'u' })).rejects.toThrow('von Calendra festgelegt');
+    tenantRow.direct_delivery_allowed = true;
+    const r2 = await new VipCallDeliveryService(db as any).deliver(FIRMA, LEAD).catch((e) => ({ ok: false, message: String(e.message) }));
+    expect(r2.message).not.toContain('über Calendra');
+  });
+});

@@ -201,6 +201,15 @@ export default function LeadsPage() {
   const [partnerToast, setPartnerToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [buyersList, setBuyersList] = useState<Array<{ id: string; name: string }>>([]);
 
+  // Companies on the platform send through Calendra; Calendra sets the status
+  const [viaPlatform, setViaPlatform] = useState(false);
+  useEffect(() => {
+    fetch('/api/marketplace/delivery-mode')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setViaPlatform(!!d?.viaPlatform))
+      .catch(() => {});
+  }, []);
+
   // Projects for which a Leadnodes lead type is configured (slug -> lead type id)
   const [leadnodesTypes, setLeadnodesTypes] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -539,7 +548,7 @@ export default function LeadsPage() {
           </div>
         )}
 
-        {(pendingPartnerLeads.length > 0 || selectedIds.size > 0) && !bulkProgress && (
+        {!viaPlatform && (pendingPartnerLeads.length > 0 || selectedIds.size > 0) && !bulkProgress && (
           <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 text-xs shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
             <div className="font-semibold text-slate-800">
               {locale === 'tr'
@@ -825,6 +834,25 @@ export default function LeadsPage() {
                       {/* Partner Status Column */}
                       <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col items-start gap-1">
+                        {viaPlatform ? (
+                          (() => {
+                            const rv = (lead as any).extra_data?.platformReview;
+                            const cls = !rv
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : rv.decision === 'STORNO'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : rv.decision === 'RETURNED'
+                                  ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                            return (
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${cls}`} title={rv?.reason || ''}>
+                                Calendra: {rv ? rv.label : 'in Prüfung'}
+                                {rv?.reason ? ` – ${rv.reason}` : ''}
+                              </span>
+                            );
+                          })()
+                        ) : (
+                          <>
                         {lead.partnerLabel || lead.partnerCode ? (
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${partnerTone(lead.partnerCode)}`}
@@ -893,6 +921,8 @@ export default function LeadsPage() {
                             <Send className="w-3 h-3" />
                             Über Plattform weitergeleitet
                           </span>
+                        )}
+                          </>
                         )}
                         </div>
                       </td>
@@ -1124,8 +1154,39 @@ export default function LeadsPage() {
                     </div>
                   )}
 
-                  {isTreppenliftLead(leadDetail.lead) && <HyperionCard leadId={String(leadDetail.lead.id)} />}
+                  {!viaPlatform && isTreppenliftLead(leadDetail.lead) && <HyperionCard leadId={String(leadDetail.lead.id)} />}
 
+                  {viaPlatform ? (
+                    (() => {
+                      const rv = (leadDetail.lead as any).extra_data?.platformReview;
+                      return (
+                        <div className="bg-slate-900 rounded-xl p-4 text-white space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-sky-300 uppercase tracking-wider">Weiterleitung über Calendra</span>
+                            <span
+                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                                !rv
+                                  ? 'bg-amber-500/20 text-amber-200'
+                                  : rv.decision === 'STORNO'
+                                    ? 'bg-rose-500 text-white'
+                                    : rv.decision === 'RETURNED'
+                                      ? 'bg-amber-500 text-white'
+                                      : 'bg-emerald-500 text-white'
+                              }`}
+                            >
+                              {rv ? rv.label : 'In Prüfung bei Calendra'}
+                            </span>
+                          </div>
+                          {rv?.reason && <p className="text-xs text-slate-200">Begründung: {rv.reason}</p>}
+                          {rv?.at && <p className="text-[11px] text-slate-400">Entschieden am {new Date(rv.at).toLocaleString('de-DE')}</p>}
+                          <p className="text-[11px] text-slate-400">
+                            Ihre Leads gehen zuerst an Calendra. Calendra leitet sie an die Abnehmer weiter und legt den Status fest.
+                          </p>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <>
                   {/* B2B Partner API Integration Card (Aroundhome GmbH / Employer Outbound & Inbound) */}
                   <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white rounded-xl p-4 space-y-3.5 border border-slate-700/60 shadow-lg">
                     <div className="flex items-center justify-between">
@@ -1375,6 +1436,8 @@ export default function LeadsPage() {
                       </div>
                     )}
                   </div>
+                    </>
+                  )}
 
                   {/* Audit Timeline Events */}
                   <div className="space-y-2">

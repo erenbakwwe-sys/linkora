@@ -52,9 +52,16 @@ export class MarketplaceController {
     return this.vipcall.deliver(tenantId, id, { force: body?.force === true, actorId: user?.id });
   }
 
+  @Get('delivery-mode')
+  @ApiOperation({ summary: 'Sendet die Firma selbst an Abnehmer oder über die Plattform?' })
+  deliveryMode(@CurrentTenant() tenantId: string) {
+    return this.integrations.deliveryMode(tenantId);
+  }
+
   @Get('leadnodes/lead-types')
   @ApiOperation({ summary: 'Projekte, für die ein Leadnodes-Lead-Typ hinterlegt ist (Slug -> Lead-Typ-ID)' })
   async leadnodesTypes(@CurrentTenant() tenantId: string) {
+    if ((await this.integrations.deliveryMode(tenantId)).viaPlatform) return { leadTypes: {}, configured: false, dailyCaps: {}, viaPlatform: true };
     const creds = await this.leadnodes.credentials(tenantId);
     if (!creds) return { leadTypes: {}, configured: false, dailyCaps: {} };
     return { leadTypes: creds.leadTypes, configured: true, dailyCaps: creds.dailyCaps, source: creds.source };
@@ -102,6 +109,7 @@ export class MarketplaceController {
   async getBuyers(@CurrentTenant() tenantId?: string) {
     const tId = tenantId;
     await this.marketplaceService.refreshBuyers(tId);
+    if ((await this.integrations.deliveryMode(tId)).viaPlatform) return [];
     const buyers: any[] = this.marketplaceService.getBuyers(tId).map(redactBuyer);
     // Companies with their own access see the built-in buyers as well (without any key)
     const ids = new Set(buyers.map((b) => b.id));

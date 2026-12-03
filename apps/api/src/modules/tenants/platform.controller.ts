@@ -56,6 +56,25 @@ export class PlatformController {
     return this.platform.listCustomerLeads({ tenantId, status, search, page: Number(page), limit: Number(limit) });
   }
 
+  @Get('leads/export')
+  @ApiOperation({ summary: 'Leads aller Firmen als CSV (Excel)' })
+  exportLeads(
+    @CurrentUser() user: any,
+    @Query('tenantId') tenantId?: string,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+  ) {
+    assertPlatformAdmin(user);
+    return this.platform.exportCustomerLeads({ tenantId, status, search });
+  }
+
+  @Post('leads/forward')
+  @ApiOperation({ summary: 'Firmen-Leads mit dem Vertrag der Plattform an Aroundhome / Leadnodes senden' })
+  forward(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; target?: 'aroundhome' | 'leadnodes' }) {
+    assertPlatformAdmin(user);
+    return this.platform.forwardLeads(body?.leadIds || [], body?.target as any, user?.id);
+  }
+
   @Get('leads/:id')
   @ApiOperation({ summary: 'Lead-Akte eines Leads einer Firma (nur Plattform-Admins, nur lesen)' })
   leadDetail(@CurrentUser() user: any, @Param('id') id: string) {

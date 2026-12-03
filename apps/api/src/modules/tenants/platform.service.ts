@@ -3,7 +3,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { runAsSystem, runAsTenant } from '../../common/services/request-context.js';
 import { LeadsService } from '../leads/leads.service.js';
+import { VipCallDeliveryService } from '../marketplace/vipcall-delivery.service.js';
+import { LeadnodesDeliveryService } from '../marketplace/leadnodes-delivery.service.js';
 import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
+
+/** Other leads (any company) of the same customer: same phone number or same e-mail address. */
+const DUPLICATES_SQL = `(SELECT COUNT(*) FROM leads d WHERE d.id <> l.id
+  AND ((l.phone_e164 IS NOT NULL AND l.phone_e164 <> '' AND d.phone_e164 = l.phone_e164)
+    OR (l.email IS NOT NULL AND l.email <> '' AND lower(d.email) = lower(l.email))))::int`;
 import { hashPassword } from '../../common/security/password.js';
 
 /** Invitation links are valid for 7 days. */
@@ -54,6 +61,8 @@ export class PlatformService {
   constructor(
     private readonly db: DatabaseService,
     @Optional() private readonly leads?: LeadsService,
+    @Optional() private readonly vipcall?: VipCallDeliveryService,
+    @Optional() private readonly leadnodes?: LeadnodesDeliveryService,
   ) {}
 
   /**
@@ -87,7 +96,10 @@ export class PlatformService {
                   l.postal_code, l.city, l.street, l.house_number, l.status, l.consent_verified, l.dnc_flag,
                   l.created_at, p.name AS project_name, p.slug AS project_slug,
                   (l.extra_data->'aroundhomeDelivery'->>'ok') = 'true' AS sent_aroundhome,
-                  (l.extra_data->'leadnodesDelivery'->>'ok') = 'true' AS sent_leadnodes
+                  (l.extra_data->'leadnodesDelivery'->>'ok') = 'true' AS sent_leadnodes,
+                  l.extra_data->'platformAroundhome' AS platform_aroundhome,
+                  l.extra_data->'platformLeadnodes' AS platform_leadnodes,
+                  ${DUPLICATES_SQL} AS duplicates
              FROM leads l
              JOIN tenants t ON t.id = l.tenant_id
              LEFT JOIN projects p ON p.id = l.project_id
@@ -99,7 +111,17 @@ export class PlatformService {
         this.db.query(`SELECT COUNT(*)::int AS total FROM leads l JOIN tenants t ON t.id = l.tenant_id ${where}`, params),
         this.db.query(
           `SELECT t.id, t.name, COUNT(l.id)::int AS leads,
-                  COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('day', NOW()))::int AS today
+                  COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('day', NOW()))::int AS today,
+                  COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('month', NOW()))::int AS month,
+                  COUNT(l.id) FILTER (WHERE l.consent_verified)::int AS with_consent,
+                  COUNT(l.id) FILTER (WHERE l.extra_data->'platformAroundhome'->>'ok' = 'true'
+                                         OR l.extra_data->'platformLeadnodes'->>'ok' = 'true')::int AS forwarded,
+                  COUNT(l.id) FILTER (WHERE lower(l.extra_data->'platformAroundhome'->'partner'->>'code') IN ('approved','accepted','paid','sold'))::int AS sold,
+                  COUNT(l.id) FILTER (WHERE lower(l.extra_data->'platformAroundhome'->'partner'->>'code') IN ('rejected','qc_rejected','storno','duplicate'))::int AS storno,
+                  COALESCE(SUM(CASE WHEN lower(l.extra_data->'platformAroundhome'->'partner'->>'code') IN ('approved','accepted','paid','sold')
+                                     AND (l.extra_data->'platformAroundhome'->'partner'->'money'->>'amount') ~ '^[0-9]+(\\.[0-9]+)?$'
+                                    THEN (l.extra_data->'platformAroundhome'->'partner'->'money'->>'amount')::numeric END), 0)::float AS revenue_eur,
+                  COUNT(l.id) FILTER (WHERE ${DUPLICATES_SQL} > 0)::int AS duplicates
              FROM tenants t LEFT JOIN leads l ON l.tenant_id = t.id
             WHERE t.is_platform_customer = true
             GROUP BY t.id, t.name ORDER BY t.name`,
@@ -112,6 +134,119 @@ export class PlatformService {
         companies: companies.rows,
       };
     });
+  }
+
+  /**
+   * Sends company leads to a buyer with the platform operator's own contract (Aroundhome via VIP Call,
+   * Leadnodes). Leads whose customer was already sent to that buyer – by the platform or through
+   * another company – are skipped (duplicate).
+   */
+  async forwardLeads(leadIds: string[], target: 'aroundhome' | 'leadnodes', actorId?: string) {
+    const ids = Array.from(new Set((leadIds || []).filter((id) => /^[0-9a-f-]{36}$/i.test(String(id))))).slice(0, 200);
+    if (!ids.length) throw new BadRequestException('Keine Leads ausgewählt.');
+    if (target !== 'aroundhome' && target !== 'leadnodes') throw new BadRequestException('Unbekannter Abnehmer.');
+    const service: any = target === 'aroundhome' ? this.vipcall : this.leadnodes;
+    if (!service) throw new BadRequestException('Abnehmer nicht verfügbar.');
+    const results: { leadId: string; ok: boolean; skipped?: boolean; message: string }[] = [];
+    for (const id of ids) {
+      try {
+        const row = (
+          await runAsSystem(() =>
+            this.db.query(
+              `SELECT l.id, l.tenant_id, l.phone_e164, l.email, t.name AS tenant_name
+                 FROM leads l JOIN tenants t ON t.id = l.tenant_id
+                WHERE l.id = $1 AND t.is_platform_customer = true`,
+              [id],
+            ),
+          )
+        ).rows[0];
+        if (!row) {
+          results.push({ leadId: id, ok: false, message: 'Lead nicht gefunden.' });
+          continue;
+        }
+        const dup = await this.findForwardedDuplicate(row, target);
+        if (dup) {
+          results.push({ leadId: id, ok: false, skipped: true, message: `Doppelt – derselbe Kunde wurde bereits gesendet (${dup}).` });
+          continue;
+        }
+        const r: any = await runAsTenant(row.tenant_id, () => service.deliver(row.tenant_id, id, { viaPlatform: true, actorId }));
+        results.push({ leadId: id, ok: !!r.ok, skipped: r.skipped, message: r.message });
+      } catch (err: any) {
+        results.push({ leadId: id, ok: false, message: err?.message || 'Fehler' });
+      }
+      if (ids.length > 1) await new Promise((res) => setTimeout(res, 300));
+    }
+    return {
+      total: results.length,
+      sent: results.filter((r) => r.ok && !r.skipped).length,
+      skipped: results.filter((r) => r.skipped).length,
+      failed: results.filter((r) => !r.ok && !r.skipped).length,
+      results,
+    };
+  }
+
+  /** Was this customer (same phone or e-mail) already sent to the buyer by the platform? */
+  private async findForwardedDuplicate(lead: any, target: 'aroundhome' | 'leadnodes'): Promise<string | null> {
+    const own = target === 'aroundhome' ? 'aroundhomeDelivery' : 'leadnodesDelivery';
+    const fwd = target === 'aroundhome' ? 'platformAroundhome' : 'platformLeadnodes';
+    const res = await runAsSystem(() =>
+      this.db.query(
+        `SELECT t.name, (d.tenant_id = $5) AS platform_own
+           FROM leads d JOIN tenants t ON t.id = d.tenant_id
+          WHERE d.id <> $1
+            AND ((d.phone_e164 IS NOT NULL AND d.phone_e164 <> '' AND d.phone_e164 = $2)
+              OR ($3::text IS NOT NULL AND $3 <> '' AND lower(d.email) = lower($3)))
+            AND ((d.tenant_id = $5 AND d.extra_data->($4::text)->>'ok' = 'true')
+              OR d.extra_data->($6::text)->>'ok' = 'true')
+          LIMIT 1`,
+        [lead.id, lead.phone_e164 || null, lead.email || null, own, getPlatformTenantId(), fwd],
+      ),
+    );
+    const d = res.rows[0];
+    return d ? (d.platform_own ? 'eigener Lead der Plattform' : `über ${d.name}`) : null;
+  }
+
+  /** CSV (Excel, semicolon separated) of company leads with the same filters as the list. */
+  async exportCustomerLeads(query: { tenantId?: string; status?: string; search?: string }) {
+    const rows: any[] = [];
+    for (let page = 1; page <= 25; page++) {
+      const r = await this.listCustomerLeads({ ...query, page, limit: 200 });
+      rows.push(...r.data);
+      if (page >= r.meta.totalPages) break;
+    }
+    const head = ['Eingang', 'Firma', 'Vorname', 'Nachname', 'Telefon', 'E-Mail', 'Straße', 'PLZ', 'Ort', 'Projekt', 'Status',
+      'Einwilligung', 'Doppelt', 'Über Plattform an Aroundhome', 'Aroundhome-Status', 'Vergütung EUR', 'Über Plattform an Leadnodes'];
+    const cell = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = rows.map((r) => {
+      const pa = r.platform_aroundhome || {};
+      const amount = Number(pa.partner?.money?.amount);
+      return [
+        new Date(r.created_at).toLocaleString('de-DE'),
+        r.tenant_name,
+        r.first_name,
+        r.last_name,
+        r.phone_e164,
+        r.email,
+        [r.street, r.house_number].filter(Boolean).join(' '),
+        r.postal_code,
+        r.city,
+        r.project_name,
+        r.status,
+        r.consent_verified ? 'ja' : 'nein',
+        r.duplicates > 0 ? `ja (${r.duplicates})` : 'nein',
+        pa.ok ? 'ja' : '',
+        pa.partner?.label || pa.partner?.code || '',
+        Number.isFinite(amount) && amount > 0 ? amount.toFixed(2).replace('.', ',') : '',
+        r.platform_leadnodes?.ok ? 'ja' : '',
+      ]
+        .map(cell)
+        .join(';');
+    });
+    return {
+      filename: `leads-aller-firmen-${new Date().toISOString().slice(0, 10)}.csv`,
+      rows: rows.length,
+      csv: '\ufeff' + [head.map(cell).join(';'), ...lines].join('\n'),
+    };
   }
 
   /** Full lead file of a lead that belongs to a company on the platform. */

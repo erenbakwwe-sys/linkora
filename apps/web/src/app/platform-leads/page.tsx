@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
-import { Inbox, RefreshCw, Search, X, Building2, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Inbox, RefreshCw, Search, X, Building2, ShieldCheck, ShieldAlert, Send, Download, Copy } from 'lucide-react';
 
 interface CompanyLead {
   id: string;
@@ -23,13 +23,25 @@ interface CompanyLead {
   project_name: string | null;
   sent_aroundhome: boolean;
   sent_leadnodes: boolean;
+  platform_aroundhome: any;
+  platform_leadnodes: any;
+  duplicates: number;
 }
 interface Company {
   id: string;
   name: string;
   leads: number;
   today: number;
+  month: number;
+  with_consent: number;
+  forwarded: number;
+  sold: number;
+  storno: number;
+  revenue_eur: number;
+  duplicates: number;
 }
+const eur = (n: number) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)} %` : '—');
 
 const STATUS_LABEL: Record<string, string> = {
   NEW: 'Neu',
@@ -57,6 +69,59 @@ export default function PlatformLeadsPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [forwarding, setForwarding] = useState<string>('');
+  const [forwardResult, setForwardResult] = useState<any>(null);
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  /** Sends the selected company leads with the platform's own contract. */
+  const forward = async (target: 'aroundhome' | 'leadnodes') => {
+    const ids = Array.from(selected);
+    if (!ids.length) return;
+    const name = target === 'aroundhome' ? 'Aroundhome (VIP Call)' : 'Leadnodes';
+    if (!window.confirm(`${ids.length} Lead(s) mit dem Calendra-Vertrag an ${name} senden? Doppelte Kunden werden übersprungen.`)) return;
+    setForwarding(name);
+    setForwardResult(null);
+    try {
+      const res = await fetch('/api/platform/leads/forward', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds: ids, target }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(d?.message || `HTTP ${res.status}`);
+      setForwardResult({ ...d, target: name });
+      setSelected(new Set());
+      await load();
+    } catch (e: any) {
+      setForwardResult({ error: e.message, target: name });
+    } finally {
+      setForwarding('');
+    }
+  };
+
+  const exportCsv = async () => {
+    const qs = new URLSearchParams();
+    if (tenantId) qs.set('tenantId', tenantId);
+    if (status !== 'ALL') qs.set('status', status);
+    if (search.trim()) qs.set('search', search.trim());
+    const res = await fetch(`/api/platform/leads/export?${qs}`, { cache: 'no-store' });
+    const d = await res.json().catch(() => null);
+    if (!res.ok || !d?.csv) return setError(d?.message || `HTTP ${res.status}`);
+    const url = URL.createObjectURL(new Blob([d.csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = d.filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const load = async (p = page) => {
     setLoading(true);
@@ -177,11 +242,109 @@ export default function PlatformLeadsPage() {
 
         {error && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</div>}
 
+        {companies.length > 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b bg-slate-50/60 text-sm font-bold text-slate-900">Leistung der Firmen</div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-slate-500 uppercase text-[11px] font-semibold border-b">
+                  <tr>
+                    <th className="py-2.5 px-4">Firma</th>
+                    <th className="py-2.5 px-4 text-right">Leads</th>
+                    <th className="py-2.5 px-4 text-right">Diesen Monat</th>
+                    <th className="py-2.5 px-4 text-right">Mit Einwilligung</th>
+                    <th className="py-2.5 px-4 text-right">Doppelt</th>
+                    <th className="py-2.5 px-4 text-right">Über uns gesendet</th>
+                    <th className="py-2.5 px-4 text-right">Verkauft</th>
+                    <th className="py-2.5 px-4 text-right">Storno</th>
+                    <th className="py-2.5 px-4 text-right">Vergütung</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {companies.map((c) => (
+                    <tr key={c.id} className={tenantId === c.id ? 'bg-sky-50/60' : ''}>
+                      <td className="py-2.5 px-4 font-semibold">
+                        <button onClick={() => setTenantId(tenantId === c.id ? '' : c.id)} className="hover:underline text-left">
+                          {c.name}
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">{c.leads}</td>
+                      <td className="py-2.5 px-4 text-right">{c.month}</td>
+                      <td className="py-2.5 px-4 text-right">{pct(c.with_consent, c.leads)}</td>
+                      <td className={`py-2.5 px-4 text-right ${c.duplicates ? 'text-amber-700 font-semibold' : ''}`}>{c.duplicates}</td>
+                      <td className="py-2.5 px-4 text-right">{c.forwarded}</td>
+                      <td className="py-2.5 px-4 text-right text-emerald-700">
+                        {c.sold} <span className="text-slate-400 text-xs">({pct(c.sold, c.forwarded)})</span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-rose-700">{c.storno}</td>
+                      <td className="py-2.5 px-4 text-right font-semibold">{eur(c.revenue_eur)} €</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-slate-500">{selected.size} ausgewählt</span>
+          <button
+            disabled={!selected.size || !!forwarding}
+            onClick={() => forward('aroundhome')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40 text-white text-xs font-semibold"
+          >
+            <Send className="w-3.5 h-3.5" /> Über Calendra an Aroundhome senden
+          </button>
+          <button
+            disabled={!selected.size || !!forwarding}
+            onClick={() => forward('leadnodes')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-semibold"
+          >
+            <Send className="w-3.5 h-3.5" /> Über Calendra an Leadnodes senden
+          </button>
+          {forwarding && <span className="text-xs text-slate-500">Sende an {forwarding} …</span>}
+          <button onClick={exportCsv} className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold">
+            <Download className="w-3.5 h-3.5" /> Excel (CSV)
+          </button>
+        </div>
+
+        {forwardResult && (
+          <div className={`rounded-xl border p-3 text-xs ${forwardResult.error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-slate-200 bg-white'}`}>
+            {forwardResult.error ? (
+              <>{forwardResult.target}: {forwardResult.error}</>
+            ) : (
+              <>
+                <div className="font-semibold text-slate-800">
+                  {forwardResult.target}: {forwardResult.sent} gesendet · {forwardResult.skipped} übersprungen · {forwardResult.failed} fehlgeschlagen
+                </div>
+                <ul className="mt-1 max-h-40 overflow-y-auto space-y-0.5">
+                  {(forwardResult.results || [])
+                    .filter((r: any) => !r.ok || r.skipped)
+                    .map((r: any) => (
+                      <li key={r.leadId} className={r.skipped ? 'text-amber-700' : 'text-rose-700'}>
+                        {(rows.find((x) => x.id === r.leadId)?.first_name || '') + ' ' + (rows.find((x) => x.id === r.leadId)?.last_name || r.leadId)}: {r.message}
+                      </li>
+                    ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold border-b">
                 <tr>
+                  <th className="py-3 pl-4 pr-0 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Alle angezeigten Leads auswählen"
+                      checked={rows.length > 0 && rows.every((r) => selected.has(r.id))}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())}
+                      className="w-4 h-4 accent-slate-900"
+                    />
+                  </th>
                   <th className="py-3 px-4">Eingang</th>
                   <th className="py-3 px-4">Firma</th>
                   <th className="py-3 px-4">Kunde</th>
@@ -195,11 +358,22 @@ export default function PlatformLeadsPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r) => (
                   <tr key={r.id} onClick={() => open(r.id)} className="hover:bg-sky-50/50 cursor-pointer">
+                    <td className="py-3 pl-4 pr-0 w-8" onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" aria-label="Lead auswählen" checked={selected.has(r.id)} onChange={() => toggle(r.id)} className="w-4 h-4 accent-slate-900" />
+                    </td>
                     <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">{fmt(r.created_at)}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{r.tenant_name}</td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">
+                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
                         {r.first_name} {r.last_name}
+                        {r.duplicates > 0 && (
+                          <span
+                            title="Derselbe Kunde (Telefon oder E-Mail) existiert noch in einem anderen Lead"
+                            className="inline-flex items-center gap-0.5 rounded bg-amber-100 text-amber-800 px-1.5 py-0.5 text-[10px] font-bold"
+                          >
+                            <Copy className="w-3 h-3" /> Doppelt ({r.duplicates})
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500">{r.email || '—'}</div>
                     </td>
@@ -207,16 +381,29 @@ export default function PlatformLeadsPage() {
                     <td className="py-3 px-4 font-mono text-xs">{r.phone_e164}</td>
                     <td className="py-3 px-4 text-xs">{[r.postal_code, r.city].filter(Boolean).join(' ') || '—'}</td>
                     <td className="py-3 px-4 text-xs">{STATUS_LABEL[r.status] || r.status}</td>
-                    <td className="py-3 px-4 text-[11px]">
-                      {r.sent_aroundhome && <span className="mr-1 rounded bg-cyan-50 text-cyan-800 px-1.5 py-0.5">Aroundhome</span>}
-                      {r.sent_leadnodes && <span className="rounded bg-violet-50 text-violet-800 px-1.5 py-0.5">Leadnodes</span>}
-                      {!r.sent_aroundhome && !r.sent_leadnodes && <span className="text-slate-400">—</span>}
+                    <td className="py-3 px-4 text-[11px] space-y-1">
+                      {r.platform_aroundhome?.ok && (
+                        <div className="rounded bg-cyan-700 text-white px-1.5 py-0.5 w-fit">
+                          Calendra → Aroundhome
+                          {r.platform_aroundhome.partner?.label ? `: ${r.platform_aroundhome.partner.label}` : ''}
+                          {Number(r.platform_aroundhome.partner?.money?.amount) > 0 ? ` · ${eur(r.platform_aroundhome.partner.money.amount)} €` : ''}
+                        </div>
+                      )}
+                      {r.platform_aroundhome && !r.platform_aroundhome.ok && (
+                        <div className="rounded bg-rose-50 text-rose-700 px-1.5 py-0.5 w-fit" title={r.platform_aroundhome.message}>
+                          Aroundhome fehlgeschlagen
+                        </div>
+                      )}
+                      {r.platform_leadnodes?.ok && <div className="rounded bg-violet-600 text-white px-1.5 py-0.5 w-fit">Calendra → Leadnodes</div>}
+                      {r.sent_aroundhome && <div className="rounded bg-cyan-50 text-cyan-800 px-1.5 py-0.5 w-fit">Firma → Aroundhome</div>}
+                      {r.sent_leadnodes && <div className="rounded bg-violet-50 text-violet-800 px-1.5 py-0.5 w-fit">Firma → Leadnodes</div>}
+                      {!r.sent_aroundhome && !r.sent_leadnodes && !r.platform_aroundhome && !r.platform_leadnodes?.ok && <span className="text-slate-400">—</span>}
                     </td>
                   </tr>
                 ))}
                 {!loading && rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                    <td colSpan={9} className="py-10 text-center text-sm text-slate-500">
                       Noch keine Leads von Firmen.
                     </td>
                   </tr>
@@ -328,7 +515,9 @@ export default function PlatformLeadsPage() {
                     </ul>
                   </div>
                 )}
-                <p className="text-[11px] text-slate-400">Nur Ansicht. Bearbeiten und Weiterleiten erfolgt durch die jeweilige Firma.</p>
+                <p className="text-[11px] text-slate-400">
+                  Bearbeiten erfolgt durch die Firma. Weiterleiten mit dem Calendra-Vertrag: Lead in der Liste auswählen.
+                </p>
               </div>
             )}
           </div>

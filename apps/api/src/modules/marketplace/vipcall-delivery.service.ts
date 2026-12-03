@@ -60,6 +60,9 @@ export class VipCallDeliveryService {
   }
 
   async preview(tenantId: string, leadId: string) {
+    if ((await this.integrations.deliveryMode(tenantId)).viaPlatform) {
+      return { ready: false, errors: { integration: 'Ihre Leads werden über Calendra an die Abnehmer weitergeleitet. Direktversand ist für Ihre Firma nicht freigeschaltet.' }, payload: null, lastDelivery: null };
+    }
     if (!(await this.integrations.vipcall(tenantId))) {
       return { ready: false, errors: { integration: this.missing(tenantId) }, payload: null, lastDelivery: null };
     }
@@ -80,6 +83,9 @@ export class VipCallDeliveryService {
   ): Promise<VipCallDeliveryResult> {
     const via = !!opts.viaPlatform;
     const storeKey = via ? 'platformAroundhome' : 'aroundhomeDelivery';
+    if (!via && (await this.integrations.deliveryMode(tenantId)).viaPlatform) {
+      return { leadId, ok: false, message: 'Ihre Leads werden über Calendra an die Abnehmer weitergeleitet. Direktversand ist für Ihre Firma nicht freigeschaltet.' };
+    }
     // The company's own VIP Call access; the platform company may still use the environment key
     const creds = await this.integrations.vipcall(via ? getPlatformTenantId() : tenantId);
     if (!creds) return { leadId, ok: false, message: this.missing(via ? getPlatformTenantId() : tenantId) };

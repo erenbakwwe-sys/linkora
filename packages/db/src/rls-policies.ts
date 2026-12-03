@@ -206,4 +206,8 @@ BEGIN
     END IF;
 END;
 $ti$;
+
+-- Companies on the platform hand their leads to the platform operator, who forwards them and
+-- decides their status. Set to true to let a company send to buyers and manage status itself.
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS direct_delivery_allowed BOOLEAN NOT NULL DEFAULT false;
 `;

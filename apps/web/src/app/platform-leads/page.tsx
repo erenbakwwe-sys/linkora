@@ -26,6 +26,7 @@ interface CompanyLead {
   platform_aroundhome: any;
   platform_leadnodes: any;
   duplicates: number;
+  platform_review: { decision: string; label: string; reason?: string | null; at: string; by?: string | null } | null;
 }
 interface Company {
   id: string;
@@ -39,7 +40,16 @@ interface Company {
   storno: number;
   revenue_eur: number;
   duplicates: number;
+  open_review: number;
+  direct_delivery_allowed: boolean;
 }
+
+const DECISION_STYLE: Record<string, string> = {
+  CONFIRMED: 'bg-sky-100 text-sky-800',
+  SOLD: 'bg-emerald-100 text-emerald-800',
+  STORNO: 'bg-rose-100 text-rose-800',
+  RETURNED: 'bg-amber-100 text-amber-800',
+};
 const eur = (n: number) => (Number(n) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)} %` : '—');
 
@@ -64,6 +74,7 @@ export default function PlatformLeadsPage() {
   const [pages, setPages] = useState(1);
   const [tenantId, setTenantId] = useState('');
   const [status, setStatus] = useState('ALL');
+  const [review, setReview] = useState('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -107,6 +118,49 @@ export default function PlatformLeadsPage() {
     }
   };
 
+  /** The platform decides the status the company sees. */
+  const decide = async (ids: string[], decision: string, label: string) => {
+    if (!ids.length) return;
+    let reason = '';
+    if (decision === 'STORNO' || decision === 'RETURNED') {
+      reason = window.prompt(`Begründung für „${label}“ (sieht die Firma):`) || '';
+      if (reason.trim().length < 3) return;
+    } else if (!window.confirm(`${ids.length} Lead(s) auf „${label}“ setzen? Die Firma sieht diesen Status.`)) {
+      return;
+    }
+    const res = await fetch('/api/platform/leads/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ leadIds: ids, decision, reason }),
+    });
+    const d = await res.json().catch(() => null);
+    if (!res.ok) return setError(d?.message || `HTTP ${res.status}`);
+    setError('');
+    setSelected(new Set());
+    await load();
+    if (detail?.lead?.id && ids.includes(detail.lead.id)) open(detail.lead.id);
+  };
+
+  const DecisionButtons = ({ ids, small }: { ids: string[]; small?: boolean }) => (
+    <>
+      {[
+        ['CONFIRMED', 'Bestätigen', 'bg-sky-600 hover:bg-sky-500'],
+        ['SOLD', 'Verkauft', 'bg-emerald-600 hover:bg-emerald-500'],
+        ['STORNO', 'Storno …', 'bg-rose-600 hover:bg-rose-500'],
+        ['RETURNED', 'Rückfrage …', 'bg-amber-500 hover:bg-amber-400'],
+      ].map(([d, label, cls]) => (
+        <button
+          key={d}
+          disabled={!ids.length}
+          onClick={() => decide(ids, d, label.replace(' …', ''))}
+          className={`${cls} disabled:opacity-40 text-white font-semibold rounded-lg ${small ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </>
+  );
+
   const exportCsv = async () => {
     const qs = new URLSearchParams();
     if (tenantId) qs.set('tenantId', tenantId);
@@ -129,6 +183,7 @@ export default function PlatformLeadsPage() {
       const qs = new URLSearchParams({ page: String(p), limit: '50' });
       if (tenantId) qs.set('tenantId', tenantId);
       if (status !== 'ALL') qs.set('status', status);
+      if (review !== 'ALL') qs.set('review', review);
       if (search.trim()) qs.set('search', search.trim());
       const res = await fetch(`/api/platform/leads?${qs}`, { cache: 'no-store' });
       const d = await res.json().catch(() => null);
@@ -164,7 +219,7 @@ export default function PlatformLeadsPage() {
     setPage(1);
     load(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, status]);
+  }, [tenantId, status, review]);
 
   useEffect(() => {
     const fromUrl = new URLSearchParams(window.location.search).get('lead');
@@ -192,6 +247,13 @@ export default function PlatformLeadsPage() {
               <div className="text-[11px] font-semibold uppercase text-slate-500">Gesamt</div>
               <div className="text-2xl font-extrabold tabular-nums">{companies.reduce((s, c) => s + c.leads, 0)}</div>
             </div>
+            <button
+              onClick={() => setReview(review === 'open' ? 'ALL' : 'open')}
+              className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-left"
+            >
+              <div className="text-[11px] font-semibold uppercase text-amber-700">Zu prüfen</div>
+              <div className="text-2xl font-extrabold tabular-nums text-amber-800">{companies.reduce((s, c) => s + (c.open_review || 0), 0)}</div>
+            </button>
             <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2">
               <div className="text-[11px] font-semibold uppercase text-sky-700">Heute</div>
               <div className="text-2xl font-extrabold tabular-nums text-sky-800">{todayTotal}</div>
@@ -215,6 +277,11 @@ export default function PlatformLeadsPage() {
                 {v}
               </option>
             ))}
+          </select>
+          <select value={review} onChange={(e) => setReview(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+            <option value="ALL">Alle Entscheidungen</option>
+            <option value="open">Zu prüfen</option>
+            <option value="decided">Entschieden</option>
           </select>
           <form
             className="flex-1 flex gap-2"
@@ -251,6 +318,7 @@ export default function PlatformLeadsPage() {
                   <tr>
                     <th className="py-2.5 px-4">Firma</th>
                     <th className="py-2.5 px-4 text-right">Leads</th>
+                    <th className="py-2.5 px-4 text-right">Zu prüfen</th>
                     <th className="py-2.5 px-4 text-right">Diesen Monat</th>
                     <th className="py-2.5 px-4 text-right">Mit Einwilligung</th>
                     <th className="py-2.5 px-4 text-right">Doppelt</th>
@@ -267,8 +335,14 @@ export default function PlatformLeadsPage() {
                         <button onClick={() => setTenantId(tenantId === c.id ? '' : c.id)} className="hover:underline text-left">
                           {c.name}
                         </button>
+                        {c.direct_delivery_allowed && (
+                          <span className="ml-2 text-[10px] font-bold text-slate-500" title="Darf selbst an Abnehmer senden und Status setzen">
+                            DIREKT
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 text-right">{c.leads}</td>
+                      <td className={`py-2.5 px-4 text-right ${c.open_review ? 'text-amber-700 font-semibold' : ''}`}>{c.open_review}</td>
                       <td className="py-2.5 px-4 text-right">{c.month}</td>
                       <td className="py-2.5 px-4 text-right">{pct(c.with_consent, c.leads)}</td>
                       <td className={`py-2.5 px-4 text-right ${c.duplicates ? 'text-amber-700 font-semibold' : ''}`}>{c.duplicates}</td>
@@ -288,6 +362,8 @@ export default function PlatformLeadsPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500">{selected.size} ausgewählt</span>
+          <DecisionButtons ids={Array.from(selected)} />
+          <span className="mx-1 h-5 w-px bg-slate-200" />
           <button
             disabled={!selected.size || !!forwarding}
             onClick={() => forward('aroundhome')}
@@ -351,7 +427,7 @@ export default function PlatformLeadsPage() {
                   <th className="py-3 px-4">Projekt</th>
                   <th className="py-3 px-4">Telefon</th>
                   <th className="py-3 px-4">Ort</th>
-                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Unsere Entscheidung</th>
                   <th className="py-3 px-4">Weitergeleitet</th>
                 </tr>
               </thead>
@@ -380,7 +456,19 @@ export default function PlatformLeadsPage() {
                     <td className="py-3 px-4 text-xs">{r.project_name || '—'}</td>
                     <td className="py-3 px-4 font-mono text-xs">{r.phone_e164}</td>
                     <td className="py-3 px-4 text-xs">{[r.postal_code, r.city].filter(Boolean).join(' ') || '—'}</td>
-                    <td className="py-3 px-4 text-xs">{STATUS_LABEL[r.status] || r.status}</td>
+                    <td className="py-3 px-4 text-xs">
+                      {r.platform_review ? (
+                        <span
+                          title={r.platform_review.reason || ''}
+                          className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${DECISION_STYLE[r.platform_review.decision] || 'bg-slate-100 text-slate-700'}`}
+                        >
+                          {r.platform_review.label}
+                        </span>
+                      ) : (
+                        <span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Zu prüfen</span>
+                      )}
+                      {r.platform_review?.reason && <div className="text-[11px] text-slate-500 mt-0.5 max-w-[180px] truncate">{r.platform_review.reason}</div>}
+                    </td>
                     <td className="py-3 px-4 text-[11px] space-y-1">
                       {r.platform_aroundhome?.ok && (
                         <div className="rounded bg-cyan-700 text-white px-1.5 py-0.5 w-fit">
@@ -470,6 +558,30 @@ export default function PlatformLeadsPage() {
                     Projekt: {lead.project_name || '—'} · Status: {STATUS_LABEL[lead.status] || lead.status} · Eingang: {fmt(lead.created_at)}
                   </div>
                 </div>
+                <div className="rounded-xl border-2 border-slate-900 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-bold uppercase text-slate-500">Unsere Entscheidung (sieht die Firma)</div>
+                    {lead.extra_data?.platformReview ? (
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${DECISION_STYLE[lead.extra_data.platformReview.decision] || 'bg-slate-100'}`}>
+                        {lead.extra_data.platformReview.label}
+                      </span>
+                    ) : (
+                      <span className="rounded-full px-2 py-0.5 text-[11px] font-bold bg-amber-50 text-amber-700">Zu prüfen</span>
+                    )}
+                  </div>
+                  {lead.extra_data?.platformReview?.reason && <p className="text-xs text-slate-600">Begründung: {lead.extra_data.platformReview.reason}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <DecisionButtons ids={[lead.id]} small />
+                  </div>
+                  {lead.extra_data?.platformAroundhome && (
+                    <p className="text-xs text-slate-500">
+                      Aroundhome (nur intern): {lead.extra_data.platformAroundhome.ok ? lead.extra_data.platformAroundhome.partner?.label || 'gesendet' : 'fehlgeschlagen'}
+                      {Number(lead.extra_data.platformAroundhome.partner?.money?.amount) > 0
+                        ? ` · ${eur(lead.extra_data.platformAroundhome.partner.money.amount)} €`
+                        : ''}
+                    </p>
+                  )}
+                </div>
                 <div className="rounded-xl border border-slate-200 p-4 space-y-2">
                   <div className="text-[11px] font-bold uppercase text-slate-500 flex items-center gap-1.5">
                     {lead.consent_verified ? <ShieldCheck className="w-4 h-4 text-emerald-600" /> : <ShieldAlert className="w-4 h-4 text-rose-600" />}
@@ -516,7 +628,8 @@ export default function PlatformLeadsPage() {
                   </div>
                 )}
                 <p className="text-[11px] text-slate-400">
-                  Bearbeiten erfolgt durch die Firma. Weiterleiten mit dem Calendra-Vertrag: Lead in der Liste auswählen.
+                  Kontaktdaten bearbeitet die Firma. Weiterleiten an Aroundhome / Leadnodes: Lead in der Liste auswählen. Ergebnisse und Vergütung der
+                  Abnehmer sieht die Firma nicht – nur Ihre Entscheidung und Begründung.
                 </p>
               </div>
             )}

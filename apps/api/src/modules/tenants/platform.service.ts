@@ -13,6 +13,15 @@ const DUPLICATES_SQL = `(SELECT COUNT(*) FROM leads d WHERE d.id <> l.id
     OR (l.email IS NOT NULL AND l.email <> '' AND lower(d.email) = lower(l.email))))::int`;
 import { hashPassword } from '../../common/security/password.js';
 
+/** Decisions of the platform operator about a company's lead (lead status the company sees). */
+export const REVIEW_DECISIONS: Record<string, { status: string; label: string; needsReason: boolean }> = {
+  CONFIRMED: { status: 'CONFIRMED', label: 'Bestätigt', needsReason: false },
+  SOLD: { status: 'SOLD', label: 'Verkauft', needsReason: false },
+  STORNO: { status: 'STORNO', label: 'Storno', needsReason: true },
+  RETURNED: { status: 'RETURNED', label: 'Rückfrage', needsReason: true },
+  OPEN: { status: 'QC_PENDING', label: 'In Prüfung', needsReason: false },
+};
+
 /** Invitation links are valid for 7 days. */
 const INVITE_DAYS = 7;
 
@@ -26,6 +35,7 @@ export interface PlatformCustomer {
   activeUsers: number;
   leads: number;
   admin: { name: string; email: string; accepted: boolean; inviteExpiresAt: string | null } | null;
+  directDeliveryAllowed?: boolean;
 }
 
 export const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
@@ -69,7 +79,9 @@ export class PlatformService {
    * Leads of all companies on the platform (not the platform company's own leads), newest first.
    * Read-only view for the platform operator.
    */
-  async listCustomerLeads(query: { tenantId?: string; status?: string; search?: string; page?: number; limit?: number } = {}) {
+  async listCustomerLeads(
+    query: { tenantId?: string; status?: string; search?: string; review?: string; page?: number; limit?: number } = {},
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
     if (!isDatabaseConfigured()) return { data: [], meta: { page, limit, total: 0, totalPages: 1 }, companies: [] };
@@ -84,6 +96,8 @@ export class PlatformService {
         params.push(query.status);
         where += ` AND l.status = $${params.length}`;
       }
+      if (query.review === 'open') where += ` AND NOT (l.extra_data ? 'platformReview')`;
+      if (query.review === 'decided') where += ` AND (l.extra_data ? 'platformReview')`;
       if (query.search && query.search.trim()) {
         params.push(`%${query.search.trim()}%`);
         const n = params.length;
@@ -99,6 +113,7 @@ export class PlatformService {
                   (l.extra_data->'leadnodesDelivery'->>'ok') = 'true' AS sent_leadnodes,
                   l.extra_data->'platformAroundhome' AS platform_aroundhome,
                   l.extra_data->'platformLeadnodes' AS platform_leadnodes,
+                  l.extra_data->'platformReview' AS platform_review,
                   ${DUPLICATES_SQL} AS duplicates
              FROM leads l
              JOIN tenants t ON t.id = l.tenant_id
@@ -114,6 +129,8 @@ export class PlatformService {
                   COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('day', NOW()))::int AS today,
                   COUNT(l.id) FILTER (WHERE l.created_at >= date_trunc('month', NOW()))::int AS month,
                   COUNT(l.id) FILTER (WHERE l.consent_verified)::int AS with_consent,
+                  COUNT(l.id) FILTER (WHERE NOT (l.extra_data ? 'platformReview'))::int AS open_review,
+                  t.direct_delivery_allowed,
                   COUNT(l.id) FILTER (WHERE l.extra_data->'platformAroundhome'->>'ok' = 'true'
                                          OR l.extra_data->'platformLeadnodes'->>'ok' = 'true')::int AS forwarded,
                   COUNT(l.id) FILTER (WHERE lower(l.extra_data->'platformAroundhome'->'partner'->>'code') IN ('approved','accepted','paid','sold'))::int AS sold,
@@ -124,7 +141,7 @@ export class PlatformService {
                   COUNT(l.id) FILTER (WHERE ${DUPLICATES_SQL} > 0)::int AS duplicates
              FROM tenants t LEFT JOIN leads l ON l.tenant_id = t.id
             WHERE t.is_platform_customer = true
-            GROUP BY t.id, t.name ORDER BY t.name`,
+            GROUP BY t.id, t.name, t.direct_delivery_allowed ORDER BY t.name`,
         ),
       ]);
       const total = count.rows[0]?.total || 0;
@@ -183,6 +200,57 @@ export class PlatformService {
       failed: results.filter((r) => !r.ok && !r.skipped).length,
       results,
     };
+  }
+
+  /**
+   * The platform operator decides the status of company leads (Bestätigt, Verkauft, Storno, Rückfrage).
+   * The company sees the decision and the reason; buyer results and fees stay with the platform.
+   */
+  async reviewLeads(leadIds: string[], decision: string, reason?: string, actor?: { id?: string; email?: string }) {
+    const d = REVIEW_DECISIONS[String(decision || '').toUpperCase()];
+    if (!d) throw new BadRequestException('Unbekannte Entscheidung.');
+    const why = String(reason || '').trim().slice(0, 500);
+    if (d.needsReason && why.length < 3) throw new BadRequestException(`Für „${d.label}“ ist eine Begründung nötig.`);
+    const ids = Array.from(new Set((leadIds || []).filter((id) => /^[0-9a-f-]{36}$/i.test(String(id))))).slice(0, 500);
+    if (!ids.length) throw new BadRequestException('Keine Leads ausgewählt.');
+    const owners = await runAsSystem(() =>
+      this.db.query(
+        `SELECT l.id, l.tenant_id FROM leads l JOIN tenants t ON t.id = l.tenant_id
+          WHERE l.id = ANY($1::uuid[]) AND t.is_platform_customer = true`,
+        [ids],
+      ),
+    );
+    const review = {
+      decision: String(decision).toUpperCase(),
+      label: d.label,
+      reason: why || null,
+      at: new Date().toISOString(),
+      by: actor?.email || null,
+    };
+    let updated = 0;
+    for (const row of owners.rows) {
+      await runAsTenant(row.tenant_id, async () => {
+        const r = await this.db.query(
+          `UPDATE leads
+              SET status = $3,
+                  extra_data = CASE WHEN $5::boolean
+                                    THEN COALESCE(extra_data, '{}'::jsonb) - 'platformReview'
+                                    ELSE COALESCE(extra_data, '{}'::jsonb) || jsonb_build_object('platformReview', $4::jsonb) END,
+                  updated_at = NOW()
+            WHERE id = $1 AND tenant_id = $2`,
+          [row.id, row.tenant_id, d.status, JSON.stringify(review), review.decision === 'OPEN'],
+        );
+        updated += r.rowCount || 0;
+        await this.db
+          .query(
+            `INSERT INTO lead_events (lead_id, tenant_id, event_type, actor_type, payload)
+             VALUES ($1, $2, 'PLATFORM_REVIEW', 'USER', $3)`,
+            [row.id, row.tenant_id, JSON.stringify(review)],
+          )
+          .catch(() => undefined);
+      });
+    }
+    return { updated, notFound: ids.length - owners.rows.length, decision: review.decision, label: d.label };
   }
 
   /** Was this customer (same phone or e-mail) already sent to the buyer by the platform? */
@@ -269,7 +337,7 @@ export class PlatformService {
     if (!isDatabaseConfigured()) return [];
     return runAsSystem(async () => {
       const res = await this.db.query(
-        `SELECT t.id, t.name, t.slug, t.is_active, t.created_at,
+        `SELECT t.id, t.name, t.slug, t.is_active, t.created_at, t.direct_delivery_allowed,
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id)::int AS users,
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.is_active)::int AS active_users,
                 (SELECT COUNT(*) FROM leads l WHERE l.tenant_id = t.id)::int AS leads,
@@ -291,6 +359,7 @@ export class PlatformService {
         name: r.name,
         slug: r.slug,
         isActive: r.is_active,
+        directDeliveryAllowed: !!r.direct_delivery_allowed,
         createdAt: new Date(r.created_at).toISOString(),
         users: r.users,
         activeUsers: r.active_users,
@@ -386,14 +455,23 @@ export class PlatformService {
     });
   }
 
-  async setActive(tenantId: string, isActive: boolean) {
+  async updateCustomer(tenantId: string, input: { isActive?: boolean; directDeliveryAllowed?: boolean }) {
     return runAsSystem(async () => {
       const res = await this.db.query(
-        `UPDATE tenants SET is_active = $2, updated_at = NOW() WHERE id = $1 AND is_platform_customer RETURNING id`,
-        [tenantId, !!isActive],
+        `UPDATE tenants
+            SET is_active = COALESCE($2, is_active),
+                direct_delivery_allowed = COALESCE($3, direct_delivery_allowed),
+                updated_at = NOW()
+          WHERE id = $1 AND is_platform_customer
+          RETURNING id, is_active, direct_delivery_allowed`,
+        [
+          tenantId,
+          typeof input?.isActive === 'boolean' ? input.isActive : null,
+          typeof input?.directDeliveryAllowed === 'boolean' ? input.directDeliveryAllowed : null,
+        ],
       );
       if (!res.rows[0]) throw new NotFoundException('Firma nicht gefunden.');
-      return { id: tenantId, isActive: !!isActive };
+      return { id: tenantId, isActive: res.rows[0].is_active, directDeliveryAllowed: res.rows[0].direct_delivery_allowed };
     });
   }
 

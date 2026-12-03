@@ -36,10 +36,10 @@ export class PlatformController {
   }
 
   @Patch('customers/:id')
-  @ApiOperation({ summary: 'Firma aktivieren / deaktivieren' })
-  setActive(@CurrentUser() user: any, @Param('id') id: string, @Body() body: { isActive?: boolean }) {
+  @ApiOperation({ summary: 'Firma aktivieren / deaktivieren, Direktversand an Abnehmer erlauben' })
+  update(@CurrentUser() user: any, @Param('id') id: string, @Body() body: { isActive?: boolean; directDeliveryAllowed?: boolean }) {
     assertPlatformAdmin(user);
-    return this.platform.setActive(id, body?.isActive === true);
+    return this.platform.updateCustomer(id, body || {});
   }
 
   @Get('leads')
@@ -51,9 +51,10 @@ export class PlatformController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('review') review?: string,
   ) {
     assertPlatformAdmin(user);
-    return this.platform.listCustomerLeads({ tenantId, status, search, page: Number(page), limit: Number(limit) });
+    return this.platform.listCustomerLeads({ tenantId, status, search, review, page: Number(page), limit: Number(limit) });
   }
 
   @Get('leads/export')
@@ -66,6 +67,13 @@ export class PlatformController {
   ) {
     assertPlatformAdmin(user);
     return this.platform.exportCustomerLeads({ tenantId, status, search });
+  }
+
+  @Post('leads/review')
+  @ApiOperation({ summary: 'Status von Firmen-Leads festlegen (Bestätigt, Verkauft, Storno, Rückfrage)' })
+  review(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; decision?: string; reason?: string }) {
+    assertPlatformAdmin(user);
+    return this.platform.reviewLeads(body?.leadIds || [], String(body?.decision || ''), body?.reason, user);
   }
 
   @Post('leads/forward')

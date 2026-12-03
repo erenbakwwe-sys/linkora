@@ -14,6 +14,7 @@ interface Customer {
   activeUsers: number;
   leads: number;
   admin: { name: string; email: string; accepted: boolean; inviteExpiresAt: string | null } | null;
+  directDeliveryAllowed?: boolean;
 }
 
 const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '—');
@@ -89,6 +90,24 @@ export default function PlatformCustomersPage() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive: !c.isActive }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(data?.message || `HTTP ${res.status}`);
+    }
+    await load();
+  };
+
+  const toggleDirect = async (c: Customer) => {
+    const allow = !c.directDeliveryAllowed;
+    const text = allow
+      ? `„${c.name}“ darf dann selbst an Aroundhome / Leadnodes senden und den Lead-Status selbst festlegen. Fortfahren?`
+      : `Leads von „${c.name}“ gehen dann wieder zuerst an Sie; Sie leiten weiter und legen den Status fest. Fortfahren?`;
+    if (!window.confirm(text)) return;
+    const res = await fetch(`/api/platform/customers/${c.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ directDeliveryAllowed: allow }),
     });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
@@ -212,6 +231,7 @@ export default function PlatformCustomersPage() {
                   <th className="py-3 px-4">Firmen-Admin</th>
                   <th className="py-3 px-4">Benutzer</th>
                   <th className="py-3 px-4">Leads</th>
+                  <th className="py-3 px-4">Weiterleitung</th>
                   <th className="py-3 px-4">Seit</th>
                   <th className="py-3 px-4 text-right">Aktion</th>
                 </tr>
@@ -245,6 +265,17 @@ export default function PlatformCustomersPage() {
                       {c.activeUsers} / {c.users}
                     </td>
                     <td className="py-3 px-4 tabular-nums">{c.leads}</td>
+                    <td className="py-3 px-4 text-xs">
+                      <button
+                        onClick={() => toggleDirect(c)}
+                        className={`rounded-full px-2 py-0.5 font-semibold border ${
+                          c.directDeliveryAllowed ? 'border-slate-300 text-slate-700 bg-white' : 'border-sky-200 text-sky-800 bg-sky-50'
+                        }`}
+                        title="Klicken zum Umschalten"
+                      >
+                        {c.directDeliveryAllowed ? 'Firma sendet selbst' : 'Über Calendra'}
+                      </button>
+                    </td>
                     <td className="py-3 px-4 text-xs">{fmtDate(c.createdAt)}</td>
                     <td className="py-3 px-4">
                       <div className="flex justify-end gap-2">
@@ -270,7 +301,7 @@ export default function PlatformCustomersPage() {
                 ))}
                 {!loading && customers.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                    <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
                       Noch keine Firmen eingeladen.
                     </td>
                   </tr>

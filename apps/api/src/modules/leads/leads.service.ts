@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -356,12 +356,26 @@ export class LeadsService {
   /**
    * QC Reviewer Actions: APPROVE, REJECT, REQUEST_RECALL.
    */
+  /** Status of leads of companies that work through the platform is set by the platform operator. */
+  private async statusSetByPlatform(tenantId: string): Promise<boolean> {
+    if (!isDatabaseConfigured()) return false;
+    try {
+      const r = await this.db.query(`SELECT is_platform_customer, direct_delivery_allowed FROM tenants WHERE id = $1`, [tenantId]);
+      return !!r.rows[0]?.is_platform_customer && !r.rows[0]?.direct_delivery_allowed;
+    } catch {
+      return false;
+    }
+  }
+
   async handleQcAction(
     tenantId: string,
     leadId: string,
     qcInput: QcActionInput,
     user: { id?: string; email?: string }
   ) {
+    if (await this.statusSetByPlatform(tenantId)) {
+      throw new ForbiddenException('Der Status dieses Leads wird von Calendra festgelegt.');
+    }
     let nextStatus = 'QC_PENDING';
     let eventType = 'LEAD_QC_REVIEW';
 

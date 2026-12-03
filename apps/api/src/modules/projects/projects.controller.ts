@@ -41,12 +41,12 @@ export class ProjectsController {
   @Get()
   @ApiOperation({ summary: 'List all active projects for the tenant' })
   async listProjects(@CurrentTenant() tenantId?: string) {
-    return this.projectsService.listProjects(tenantId || '11111111-1111-1111-1111-111111111111');
+    return this.projectsService.listProjects(tenantId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get project details and active questionnaire with questions' })
   async getProject(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    return this.projectsService.getProjectWithQuestionnaire(id, tenantId || '11111111-1111-1111-1111-111111111111');
+    return this.projectsService.getProjectWithQuestionnaire(id, tenantId);
   }
 }

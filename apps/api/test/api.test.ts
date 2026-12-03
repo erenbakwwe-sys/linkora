@@ -1,6 +1,7 @@
 import { AuthService } from '../src/modules/auth/auth.service.js';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
 import { JwtService } from '@nestjs/jwt';
+import { scryptSync } from 'node:crypto';
 
 describe('API Services & Logic Tests', () => {
   it('computes dashboard KPIs from the database (no demo numbers)', async () => {
@@ -80,5 +81,13 @@ describe('API Services & Logic Tests', () => {
     const jwtService = new JwtService({ secret: 'test-secret' });
     const authService = new AuthService({ query: async () => ({ rows: [] }) } as any, jwtService, {} as any, {} as any);
     await expect(authService.switchMode('user-1', 'MANAGER', 'AGENT', 'tenant-1')).rejects.toThrow();
+  });
+
+  it('never guesses the company when a name exists in several companies', async () => {
+    const hash = scryptSync('Gleiches-Passwort-1', 'linkora-secure-salt-2026', 32).toString('hex');
+    const row = (tenant: string) => ({ id: `u-${tenant}`, email: `murat@${tenant}.de`, first_name: 'Murat', tenant_id: tenant, password_hash: hash, role_slug: 'AGENT' });
+    const db = { query: async (sql: string) => (sql.includes('FROM users u') ? { rows: [row('firma-a'), row('firma-b')] } : { rows: [] }) } as any;
+    const authService = new AuthService(db, new JwtService({ secret: 'test-secret' }), {} as any, {} as any);
+    await expect(authService.login('murat', 'Gleiches-Passwort-1')).rejects.toThrow('mehreren Firmen');
   });
 });

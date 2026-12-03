@@ -5,6 +5,22 @@ const DEV_JWT_REFRESH_SECRET = 'dev-only-insecure-jwt-refresh-secret-change-me-0
 
 export const DEFAULT_TENANT_ID = '11111111-1111-1111-1111-111111111111';
 
+/**
+ * The platform operator's own company (Calendra Group). Integration keys that live in the server
+ * environment (VIP Call / Aroundhome, Leadnodes, Hyperion, partner API keys) belong to this
+ * company only; other companies on the platform must use their own credentials.
+ */
+export function getPlatformTenantId(): string {
+  return process.env.PLATFORM_TENANT_ID || DEFAULT_TENANT_ID;
+}
+
+export function isPlatformTenant(tenantId: string | null | undefined): boolean {
+  return !!tenantId && tenantId === getPlatformTenantId();
+}
+
+export const NOT_PLATFORM_TENANT_MESSAGE =
+  'Diese Integration ist für Ihre Firma noch nicht eingerichtet. Bitte hinterlegen Sie Ihre eigenen Zugangsdaten.';
+
 function isProduction(): boolean {
   return process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
 }

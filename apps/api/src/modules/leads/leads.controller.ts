@@ -7,7 +7,7 @@ import { LeadsService } from './leads.service.js';
 import { IngestionService } from './ingestion.service.js';
 import { TelegramService } from '../../common/services/telegram.service.js';
 import { Public } from '../../common/guards/public.decorator.js';
-import { DEFAULT_TENANT_ID } from '../../common/security/secrets.js';
+import { getPlatformTenantId } from '../../common/security/secrets.js';
 import { leadIngestSchema, qcActionSchema, LeadIngestInput, QcActionInput } from '@linkora/shared';
 
 @ApiTags('Leads & Kunden')
@@ -29,14 +29,14 @@ export class LeadsController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.leadsService.listLeads(tId, { projectId, status, search, page, limit });
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get full lead details (profile, answers, provenance, events, dial eligibility)' })
   async getLead(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.leadsService.getLeadDetail(tId, id);
   }
 
@@ -51,7 +51,7 @@ export class LeadsController {
   @Get(':id/can-dial')
   @ApiOperation({ summary: 'Enforce deterministic dialer eligibility check (NO_CONSENT_PROOF / DNC suppression)' })
   async canDial(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.leadsService.canDial(tId, id);
   }
 
@@ -65,7 +65,7 @@ export class LeadsController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
 
     // Normalize projectId mapping for domain projects
     const projectMapping: Record<string, string> = {
@@ -169,7 +169,7 @@ export class LeadsController {
 
     // 3. Public inquiries always go to the configured platform tenant.
     //    A client-supplied tenantId must NOT be trusted (would allow injecting leads into any tenant).
-    const tenantId = process.env.PUBLIC_INQUIRY_TENANT_ID || DEFAULT_TENANT_ID;
+    const tenantId = process.env.PUBLIC_INQUIRY_TENANT_ID || getPlatformTenantId();
     const clientIp =
       (typeof xForwardedFor === 'string' ? xForwardedFor.split(',')[0].trim() : '') ||
       (req && req.ip) ||
@@ -281,7 +281,7 @@ export class LeadsController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const parseRes = qcActionSchema.safeParse(body);
     if (!parseRes.success) {
       throw new BadRequestException(parseRes.error.errors.map((e) => e.message).join(', '));

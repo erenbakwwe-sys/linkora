@@ -6,6 +6,7 @@ import { AgentStateService, AgentState } from './agent-state.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import { AutoDialService } from './auto-dial.service.js';
 import { RecordingsService } from './recordings.service.js';
+import { isPlatformTenant } from '../../common/security/secrets.js';
 
 @ApiTags('Dialer & Agent Workspace')
 @Controller('dialer')
@@ -17,7 +18,11 @@ export class DialerController {
 
   @Get('trunk-info')
   @ApiOperation({ summary: 'Get active SIP Trunk credentials and softphone configuration' })
-  getTrunkInfo() {
+  getTrunkInfo(@CurrentTenant() tenantId: string) {
+    // The SIP trunk in the environment is the platform operator's own line
+    if (!isPlatformTenant(tenantId)) {
+      return { configured: false, message: 'Für Ihre Firma ist noch kein eigener SIP-Trunk eingerichtet.' };
+    }
     return this.dialerService.getTrunkConfig();
   }
 
@@ -30,7 +35,7 @@ export class DialerController {
     @CurrentUser() user?: any,
   ) {
     if (!leadId) throw new BadRequestException('leadId ist erforderlich.');
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const agentId = user?.id || '99999999-0000-0000-0000-000000000005';
     return this.dialerService.dialLead(tId, leadId, agentId, callerNumber);
   }
@@ -43,7 +48,7 @@ export class DialerController {
     @CurrentUser() user?: any,
   ) {
     if (!callId) throw new BadRequestException('callId ist erforderlich.');
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const agentId = user?.id || '99999999-0000-0000-0000-000000000005';
     return this.dialerService.hangupCall(tId, callId, agentId);
   }
@@ -58,7 +63,7 @@ export class DialerController {
     if (!body.callId || !body.wrapupCode) {
       throw new BadRequestException('callId und wrapupCode sind erforderlich.');
     }
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const agentId = user?.id || '99999999-0000-0000-0000-000000000005';
     return this.dialerService.submitWrapup(tId, body.callId, agentId, body);
   }
@@ -71,7 +76,7 @@ export class DialerController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const agentId = user?.id || '99999999-0000-0000-0000-000000000005';
     return this.agentStateService.setAgentState(tId, agentId, state, {
       pauseReason,
@@ -82,7 +87,7 @@ export class DialerController {
   @Get('active-agents')
   @ApiOperation({ summary: 'Get active agents with duration timers and color categories' })
   async getActiveAgents(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.agentStateService.getActiveAgents(tId);
   }
 
@@ -94,7 +99,7 @@ export class DialerController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const supervisorId = user?.id || '99999999-0000-0000-0000-000000000004';
     return this.dialerService.superviseCall(tId, callId, supervisorId, mode);
   }
@@ -107,7 +112,7 @@ export class DialerController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const agentId = user?.id || '99999999-0000-0000-0000-000000000005';
     return this.dialerService.reportBadLine(tId, callId, agentId, notes);
   }
@@ -121,7 +126,7 @@ export class CampaignsController {
   @Get('management-data')
   @ApiOperation({ summary: 'Get management campaigns layout and team data matching UI reference' })
   async getManagementData(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.campaignsService.getManagementData(tId);
   }
 
@@ -140,14 +145,14 @@ export class CampaignsController {
   @Get()
   @ApiOperation({ summary: 'List all campaigns with pacing calculation' })
   async listCampaigns(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.campaignsService.listCampaigns(tId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get campaign details and current live pacing stats' })
   async getCampaign(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.campaignsService.getCampaign(tId, id);
   }
 
@@ -176,7 +181,7 @@ export class CampaignsController {
     @Body('tempo') tempo: number,
     @CurrentTenant() tenantId?: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.campaignsService.updateTempo(tId, id, tempo);
   }
 
@@ -187,7 +192,7 @@ export class CampaignsController {
     @Body('status') status: 'ACTIVE' | 'PAUSED' | 'STOPPED',
     @CurrentTenant() tenantId?: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.campaignsService.updateStatus(tId, id, status);
   }
 }
@@ -200,7 +205,7 @@ export class AutoDialController {
   @Get('settings')
   @ApiOperation({ summary: 'Get auto-call settings (AMD, abandon rate cap 3%, ring timeout)' })
   async getSettings(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.autoDialService.getSettings(tId);
   }
 
@@ -210,7 +215,7 @@ export class AutoDialController {
     @Body() body: any,
     @CurrentTenant() tenantId?: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.autoDialService.updateSettings(tId, body);
   }
 }
@@ -223,14 +228,14 @@ export class RecordingsController {
   @Get()
   @ApiOperation({ summary: 'List dual-channel call recordings with transcripts' })
   async listRecordings(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.recordingsService.listRecordings(tId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get recording by ID' })
   async getRecording(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.recordingsService.getRecording(tId, id);
   }
 }

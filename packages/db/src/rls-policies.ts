@@ -95,6 +95,7 @@ CREATE POLICY tenants_delete ON tenants FOR DELETE USING (app.rls_bypass());
 
 /** Idempotent schema additions used by the application (safe to run repeatedly). */
 export const SCHEMA_PATCH_SQL = `
+
 ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(150);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS team VARCHAR(100);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS caller_id_number VARCHAR(50);
@@ -122,4 +123,23 @@ BEGIN
     END IF;
 END;
 $tp$;
+
+-- E-mail addresses are unique across all companies (login by e-mail must never be ambiguous).
+-- Answers only yes/no; row level security is lifted for this one lookup and restored afterwards.
+CREATE SCHEMA IF NOT EXISTS app;
+CREATE OR REPLACE FUNCTION app.email_in_use(check_email TEXT) RETURNS BOOLEAN
+LANGUAGE plpgsql VOLATILE AS $fn$
+DECLARE
+    prev TEXT := COALESCE(current_setting('app.bypass_rls', true), '');
+    taken BOOLEAN;
+BEGIN
+    PERFORM set_config('app.bypass_rls', 'on', true);
+    SELECT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = LOWER(check_email)) INTO taken;
+    PERFORM set_config('app.bypass_rls', prev, true);
+    RETURN taken;
+EXCEPTION WHEN OTHERS THEN
+    PERFORM set_config('app.bypass_rls', prev, true);
+    RAISE;
+END;
+$fn$;
 `;

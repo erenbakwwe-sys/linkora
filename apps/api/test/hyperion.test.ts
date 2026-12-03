@@ -1,6 +1,9 @@
 import { buildHyperionPayload, splitStreet, TREPPENLIFT_PROJECT_ID } from '../src/modules/integrations/hyperion/hyperion.payload.js';
 import { HyperionService } from '../src/modules/integrations/hyperion/hyperion.service.js';
 
+// 't1' is the platform operator's company: the environment keys belong to it
+process.env.PLATFORM_TENANT_ID = 't1';
+
 const completeLead = () => ({
   id: '0b6f3b1e-1111-4a4a-9c9c-123456789abc',
   project_id: TREPPENLIFT_PROJECT_ID,
@@ -100,6 +103,13 @@ describe('HyperionService.sendLead', () => {
     delete process.env.HYPERION_API_KEY;
     global.fetch = jest.fn() as any;
     const res = await service.sendLead('t1', leadId);
+    expect(res).toMatchObject({ ok: false, error: 'not_configured' });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not let another company use the platform Hyperion key', async () => {
+    global.fetch = jest.fn() as any;
+    const res = await service.sendLead('t2', leadId);
     expect(res).toMatchObject({ ok: false, error: 'not_configured' });
     expect(global.fetch).not.toHaveBeenCalled();
   });

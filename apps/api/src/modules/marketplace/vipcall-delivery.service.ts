@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
+import { isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
 import { vipCallToLeadStatus } from './vipcall.status.js';
 import { buildVipCallPayload } from './vipcall.payload.js';
 
@@ -46,12 +47,15 @@ export class VipCallDeliveryService {
   }
 
   async preview(tenantId: string, leadId: string) {
+    if (!isPlatformTenant(tenantId)) return { ready: false, errors: { integration: NOT_PLATFORM_TENANT_MESSAGE }, payload: null, lastDelivery: null };
     const { lead, provenance } = await this.loadLead(tenantId, leadId);
     const { payload, errors } = buildVipCallPayload(lead, provenance);
     return { ready: !!payload, errors, payload, lastDelivery: lead.extra_data?.aroundhomeDelivery || null };
   }
 
   async deliver(tenantId: string, leadId: string, opts: { force?: boolean; actorId?: string } = {}): Promise<VipCallDeliveryResult> {
+    // The VIP Call key in the environment is the platform operator's contract
+    if (!isPlatformTenant(tenantId)) return { leadId, ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
     const { lead, provenance } = await this.loadLead(tenantId, leadId);
     const last = lead.extra_data?.aroundhomeDelivery;
     if (last?.ok && !opts.force) {

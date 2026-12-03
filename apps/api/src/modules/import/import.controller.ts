@@ -29,7 +29,7 @@ export class ImportController {
     @CurrentTenant() tenantId?: string,
     @CurrentUser() user?: any,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const parseRes = importExecuteSchema.safeParse(body);
     if (!parseRes.success) {
       throw new BadRequestException(parseRes.error.errors.map((e) => e.message).join(', '));
@@ -41,7 +41,7 @@ export class ImportController {
   @Get('quarantine')
   @ApiOperation({ summary: 'List all quarantined import rows pending review' })
   async getQuarantine(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.ingestionService.getQuarantineRecords(tId);
   }
 
@@ -52,7 +52,7 @@ export class ImportController {
     @Body() correctedData: any,
     @CurrentTenant() tenantId?: string,
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.importService.reprocessQuarantine(tId, id, correctedData);
   }
 }

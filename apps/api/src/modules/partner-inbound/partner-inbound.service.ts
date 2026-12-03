@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/services/database.service.js';
 import { runAsTenant } from '../../common/services/request-context.js';
-import { DEFAULT_TENANT_ID, safeEqual } from '../../common/security/secrets.js';
+import { getPlatformTenantId, safeEqual } from '../../common/security/secrets.js';
 import { IngestionService } from '../leads/ingestion.service.js';
 import { INBOUND_PROJECTS, publicStatus, validateInboundLead } from './inbound.validation.js';
 
@@ -43,7 +43,7 @@ export class PartnerInboundService {
     let found: InboundPartner | null = null;
     for (const p of Array.isArray(partners) ? partners : []) {
       if (typeof p?.key === 'string' && p.key.length >= 20 && typeof p?.name === 'string' && safeEqual(token, p.key)) {
-        found = { name: p.name, tenantId: p.tenantId || DEFAULT_TENANT_ID };
+        found = { name: p.name, tenantId: p.tenantId || getPlatformTenantId() };
       }
     }
     return found;

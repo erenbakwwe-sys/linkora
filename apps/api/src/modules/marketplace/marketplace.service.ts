@@ -7,7 +7,7 @@ import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
 import { vipCallToLeadStatus } from './vipcall.status.js';
 export { vipCallToLeadStatus };
-import { DEFAULT_TENANT_ID, getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
+import { getGitasisWebhookTokens, matchesAny, getPlatformTenantId } from '../../common/security/secrets.js';
 import {
   Buyer,
   BuyerCriteria,
@@ -46,7 +46,7 @@ export class MarketplaceService {
   private seedDefaultGermanBuyers() {
     const aroundhome: Buyer = {
       id: AROUNDHOME_BUYER_ID,
-      tenantId: DEFAULT_TENANT_ID,
+      tenantId: getPlatformTenantId(),
       name: 'Aroundhome GmbH (via VIP Call Live-API)',
       companyIdentifier: 'DE-AROUNDHOME',
       pingEndpoint: '',
@@ -144,7 +144,7 @@ export class MarketplaceService {
       }
     }
     // Real delivery counters for Aroundhome (leads forwarded via VIP Call)
-    if (tenantId === DEFAULT_TENANT_ID) {
+    if (tenantId === getPlatformTenantId()) {
       const c = await this.db.query(
         `SELECT
            COUNT(*) FILTER (WHERE (extra_data->'aroundhomeDelivery'->>'sentAt')::timestamptz >= date_trunc('day', NOW()))::int AS today,
@@ -514,7 +514,8 @@ export class MarketplaceService {
     const gitasisRecordId = String(rawData.kayit_id || rawData.musteri_id || rawData.id || rawData.lead_id || '').trim();
     const audioRecordingUrl = rawData.ses_kaydi || rawData.ses_kayit_linki || rawData.recording_url || null;
 
-    const defaultTenantId = '11111111-1111-1111-1111-111111111111';
+    // Gitasis is the platform operator's partner: its leads belong to that company only
+    const defaultTenantId = process.env.API_KEY_TENANT_ID || getPlatformTenantId();
     const defaultProjectId = 'cccccccc-0000-0000-0000-000000000001';
 
     let leadId: string = randomUUID();
@@ -523,8 +524,8 @@ export class MarketplaceService {
     // 7. Upsert Lead in Database
     try {
       const searchRes = await this.db.query(
-        `SELECT id, status, extra_data FROM leads WHERE phone_e164 = $1 OR phone_raw = $2 LIMIT 1`,
-        [phoneE164, rawPhone]
+        `SELECT id, status, extra_data FROM leads WHERE tenant_id = $3 AND (phone_e164 = $1 OR phone_raw = $2) LIMIT 1`,
+        [phoneE164, rawPhone, defaultTenantId]
       );
 
       if (searchRes.rows.length > 0) {
@@ -549,8 +550,8 @@ export class MarketplaceService {
            SET status = $1, 
                extra_data = $2::jsonb, 
                updated_at = NOW() 
-           WHERE id = $3`,
-          [normalizedStatus, JSON.stringify(updatedExtra), leadId]
+           WHERE id = $3 AND tenant_id = $4`,
+          [normalizedStatus, JSON.stringify(updatedExtra), leadId, defaultTenantId]
         );
       } else {
         const initialExtra = {
@@ -899,10 +900,11 @@ export class MarketplaceService {
              ),
              status = COALESCE($2::text, status),
              updated_at = NOW()
-         WHERE ($3::text IS NOT NULL AND id::text = $3)
-            OR ($4::text IS NOT NULL AND extra_data->'aroundhomeDelivery'->'partner'->>'vipcallLeadId' = $4)
+         WHERE tenant_id = $5
+           AND (($3::text IS NOT NULL AND id::text = $3)
+            OR ($4::text IS NOT NULL AND extra_data->'aroundhomeDelivery'->'partner'->>'vipcallLeadId' = $4))
          RETURNING id, tenant_id`,
-        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null],
+        [JSON.stringify(partner), nextLeadStatus, ownId, leadId != null ? String(leadId) : null, getPlatformTenantId()],
       );
       for (const row of res.rows) {
         await this.db

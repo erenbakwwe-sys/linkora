@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
 import {
-  DEFAULT_TENANT_ID,
+  getPlatformTenantId,
   getGitasisWebhookTokens,
   getJwtSecret,
   matchesAny,
@@ -51,7 +51,7 @@ export class JwtAuthGuard implements CanActivate {
       request.user = {
         sub: 'usr-api-partner',
         email: 'api-partner@linkora.io',
-        tenantId: process.env.API_KEY_TENANT_ID || DEFAULT_TENANT_ID,
+        tenantId: process.env.API_KEY_TENANT_ID || getPlatformTenantId(),
         role: 'API_PARTNER',
         mode: 'MANAGER',
       };

@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Put, Body, Param, Query, Headers, UseGuards, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/guards/user.decorator.js';
-import { getGitasisWebhookTokens, matchesAny } from '../../common/security/secrets.js';
+import { getGitasisWebhookTokens, matchesAny, isPlatformTenant, NOT_PLATFORM_TENANT_MESSAGE } from '../../common/security/secrets.js';
 import { MarketplaceService } from './marketplace.service.js';
 import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
@@ -53,7 +53,8 @@ export class MarketplaceController {
 
   @Get('leadnodes/lead-types')
   @ApiOperation({ summary: 'Projekte, für die ein Leadnodes-Lead-Typ hinterlegt ist (Slug -> Lead-Typ-ID)' })
-  leadnodesTypes() {
+  leadnodesTypes(@CurrentTenant() tenantId: string) {
+    if (!isPlatformTenant(tenantId)) return { leadTypes: {}, configured: false, dailyCaps: {} };
     return { leadTypes: leadnodesLeadTypes(), configured: !!leadnodesToken(), dailyCaps: leadnodesDailyCaps() };
   }
 
@@ -61,7 +62,8 @@ export class MarketplaceController {
   @UseGuards(RolesGuard)
   @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Leadnodes-Zugang prüfen: Lead-Typen mit unserem Token abrufen' })
-  leadnodesCheck() {
+  leadnodesCheck(@CurrentTenant() tenantId: string) {
+    if (!isPlatformTenant(tenantId)) return { ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
     return this.leadnodes.checkAccess();
   }
 
@@ -69,7 +71,8 @@ export class MarketplaceController {
   @UseGuards(RolesGuard)
   @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
   @ApiOperation({ summary: 'Technischen PV-Test-Lead an Leadnodes senden (eigene Testnummer/-E-Mail)' })
-  leadnodesTestLead(@Body() body: { phone?: string; email?: string }) {
+  leadnodesTestLead(@Body() body: { phone?: string; email?: string }, @CurrentTenant() tenantId: string) {
+    if (!isPlatformTenant(tenantId)) return { ok: false, message: NOT_PLATFORM_TENANT_MESSAGE };
     return this.leadnodes.sendTestLead(body || {});
   }
 
@@ -97,7 +100,7 @@ export class MarketplaceController {
   @Get('buyers')
   @ApiOperation({ summary: 'List all buyer partner companies with caps, criteria, and return rates' })
   async getBuyers(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     await this.marketplaceService.refreshBuyers(tId);
     return this.marketplaceService.getBuyers(tId).map(redactBuyer);
   }
@@ -105,7 +108,7 @@ export class MarketplaceController {
   @Get('buyers/:id')
   @ApiOperation({ summary: 'Get buyer details' })
   async getBuyer(@Param('id') id: string, @CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     await this.marketplaceService.refreshBuyers(tId);
     return redactBuyer(this.marketplaceService.getBuyer(tId, id));
   }
@@ -126,7 +129,7 @@ export class MarketplaceController {
     },
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return redactBuyer(await this.marketplaceService.createBuyer(tId, body));
   }
 
@@ -137,7 +140,7 @@ export class MarketplaceController {
     @Body() body: any,
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     await this.marketplaceService.refreshBuyers(tId);
     return redactBuyer(await this.marketplaceService.updateBuyer(tId, id, body));
   }
@@ -156,7 +159,7 @@ export class MarketplaceController {
     },
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     const effectiveLeadId = body.leadId || body.lead?.id || `lead-${Date.now()}`;
     const payload = {
       ...(body.customPayload || {}),
@@ -240,7 +243,7 @@ export class MarketplaceController {
     },
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.executeSecondarySale({
       tenantId: tId,
       leadId: body.leadId,
@@ -252,7 +255,7 @@ export class MarketplaceController {
   @Get('sales')
   @ApiOperation({ summary: 'List all lead sales transactions' })
   async getSales(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.getSales(tId);
   }
 
@@ -268,7 +271,7 @@ export class MarketplaceController {
     },
     @CurrentTenant() tenantId?: string
   ) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.processReturn({
       tenantId: tId,
       leadSaleId: body.leadSaleId,
@@ -281,21 +284,21 @@ export class MarketplaceController {
   @Get('returns')
   @ApiOperation({ summary: 'List return requests' })
   async getReturns(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.getReturns(tId);
   }
 
   @Get('credit-notes')
   @ApiOperation({ summary: 'List official credit notes (Gutschriften)' })
   async getCreditNotes(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.getCreditNotes(tId);
   }
 
   @Get('quality-pool')
   @ApiOperation({ summary: 'Get high-quality leads available in the resale pool (Qualitätspool)' })
   async getQualityPool(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.marketplaceService.getQualityPool(tId);
   }
 
@@ -320,14 +323,14 @@ export class MarketplaceController {
   @Get('wallet')
   @ApiOperation({ summary: 'Get current wallet balance, credit limit, and low balance alert' })
   async getWallet(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.walletLedger.getWalletFromDb(tId);
   }
 
   @Get('ledger')
   @ApiOperation({ summary: 'Get immutable double-entry ledger transactions' })
   async getLedger(@CurrentTenant() tenantId?: string) {
-    const tId = tenantId || '11111111-1111-1111-1111-111111111111';
+    const tId = tenantId;
     return this.walletLedger.getLedgerFromDb(tId);
   }
 

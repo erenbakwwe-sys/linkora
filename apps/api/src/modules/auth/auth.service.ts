@@ -4,7 +4,7 @@ import { DatabaseService, isDatabaseConfigured } from '../../common/services/dat
 import { AuditService } from '../audit/audit.service.js';
 import { UsersService } from '../users/users.service.js';
 import { scryptSync } from 'node:crypto';
-import { getJwtRefreshSecret, getJwtSecret, safeEqual } from '../../common/security/secrets.js';
+import { getJwtRefreshSecret, getJwtSecret, safeEqual, getPlatformTenantId } from '../../common/security/secrets.js';
 
 export interface AuthTokens {
   accessToken: string;
@@ -95,8 +95,16 @@ export class AuthService {
         params
       );
 
-      // Several accounts can share a name: use the one whose password matches
-      const match = (userRes.rows || []).find((row: any) => this.verifyPassword(cleanPwd, row.password_hash));
+      // Several accounts can share a name: use the one whose password matches.
+      // With several companies on the platform a name (or e-mail) can exist in more than one
+      // company: never guess the company – ask for the e-mail address / company instead.
+      const matches = (userRes.rows || []).filter((row: any) => this.verifyPassword(cleanPwd, row.password_hash));
+      if (new Set(matches.map((row: any) => row.tenant_id)).size > 1) {
+        throw new UnauthorizedException(
+          'Dieser Name gehört zu Konten in mehreren Firmen. Bitte mit der E-Mail-Adresse anmelden.',
+        );
+      }
+      const match = matches[0];
       if (match) {
         user = match;
         isFromDb = true;
@@ -152,7 +160,7 @@ export class AuthService {
         username: memUser.username,
         role_slug: roleSlug,
         default_mode: mode,
-        tenant_id: memUser.tenantId || '11111111-1111-1111-1111-111111111111',
+        tenant_id: memUser.tenantId || getPlatformTenantId(),
         tenant_name: 'Linkora',
         tenant_slug: 'linkora',
         caller_id_number: memUser.callerIdNumber || null,
@@ -256,7 +264,7 @@ export class AuthService {
           user = {
             id: memUser.id,
             email: memUser.email,
-            tenant_id: memUser.tenantId || '11111111-1111-1111-1111-111111111111',
+            tenant_id: memUser.tenantId || getPlatformTenantId(),
             role_slug: isManager ? 'COMPANY_ADMIN' : 'AGENT',
             default_mode: isManager ? 'MANAGER' : 'AGENT',
           };

@@ -104,7 +104,7 @@ export class CampaignsService {
     }
     const res = await this.db.query(
       `INSERT INTO campaigns (tenant_id, project_id, name, dialing_mode, pacing_tempo)
-       SELECT $1, p.id, $3, $4, $5 FROM projects p WHERE p.id = $2 AND p.tenant_id = $1
+       SELECT $1, p.id, $3, $4, $5 FROM projects p WHERE p.id = $2 AND (p.tenant_id = $1 OR p.is_template)
        RETURNING id`,
       [tenantId, body.projectId, name, mode, tempo],
     );

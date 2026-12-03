@@ -83,7 +83,8 @@
       "branding": "Branding",
       "returns": "Reklamationen",
       "users": "Benutzer",
-      "vacation": "Urlaub"
+      "vacation": "Urlaub",
+      "platform_customers": "Firmen (Plattform)"
     }
   },
   "dashboard": {

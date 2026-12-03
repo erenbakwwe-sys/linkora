@@ -20,7 +20,7 @@ export const RLS_TENANT_TABLES = [
   'agent_status_log', 'callbacks', 'dnc_entries', 'outbox_events',
   'webhook_endpoints', 'webhook_deliveries', 'shifts', 'time_entries',
   'leave_requests', 'bonus_rules', 'bonus_awards', 'announcements',
-  'chat_channels', 'chat_messages', 'topup_requests',
+  'chat_channels', 'chat_messages', 'topup_requests', 'user_invites',
 ];
 
 export const RLS_POLICY_SQL = `
@@ -142,4 +142,45 @@ EXCEPTION WHEN OTHERS THEN
     RAISE;
 END;
 $fn$;
+
+-- Multi-company platform -------------------------------------------------------------------
+-- Standard products (Photovoltaik, Treppenlift, …) are shared, read-only templates for every company.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS is_template BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_platform_customer BOOLEAN NOT NULL DEFAULT false;
+DO $tpl$
+BEGIN
+    PERFORM set_config('app.bypass_rls', 'on', true);
+    UPDATE projects SET is_template = true
+     WHERE id::text LIKE 'cccccccc-0000-0000-0000-%' AND is_template = false;
+    PERFORM set_config('app.bypass_rls', '', true);
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'projects' AND policyname = 'projects_template_read') THEN
+        CREATE POLICY projects_template_read ON projects FOR SELECT USING (is_template);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'questionnaires' AND policyname = 'questionnaires_template_read') THEN
+        CREATE POLICY questionnaires_template_read ON questionnaires FOR SELECT
+            USING (EXISTS (SELECT 1 FROM projects p WHERE p.id = questionnaires.project_id AND p.is_template));
+    END IF;
+END;
+$tpl$;
+
+-- Invitation links (only the SHA-256 of the token is stored)
+CREATE TABLE IF NOT EXISTS user_invites (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE user_invites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_invites FORCE ROW LEVEL SECURITY;
+DO $inv$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'user_invites' AND policyname = 'user_invites_tenant_isolation') THEN
+        CREATE POLICY user_invites_tenant_isolation ON user_invites FOR ALL USING (app.is_accessible_tenant(tenant_id));
+    END IF;
+END;
+$inv$;
 `;

@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { UsersService } from '../users/users.service.js';
-import { scryptSync } from 'node:crypto';
+import { hashPassword, needsRehash, verifyPassword } from '../../common/security/password.js';
 import { getJwtRefreshSecret, getJwtSecret, safeEqual, getPlatformTenantId } from '../../common/security/secrets.js';
 
 export interface AuthTokens {
@@ -46,10 +46,7 @@ export class AuthService {
   ) {}
 
   private verifyPassword(password: string, hash: string): boolean {
-    const salt = 'linkora-secure-salt-2026';
-    if (!hash || typeof hash !== 'string') return false;
-    const computed = scryptSync(password, salt, 32).toString('hex');
-    return safeEqual(computed, hash);
+    return verifyPassword(password, hash);
   }
 
   async login(email: string, password: string, tenantSlug?: string): Promise<AuthTokens> {
@@ -89,7 +86,7 @@ export class AuthService {
          LEFT JOIN wallets w ON t.id = w.tenant_id
          WHERE (LOWER(u.email) = $1 OR LOWER(u.first_name) = $1 OR LOWER(u.first_name || ' ' || u.last_name) = $1
                 OR LOWER(u.first_name || u.last_name) = $1 OR LOWER(COALESCE(u.display_name, '')) = $1)
-               ${tenantFilter} AND u.is_active = true
+               ${tenantFilter} AND u.is_active = true AND t.is_active = true
          ORDER BY (LOWER(u.email) = $1) DESC
          LIMIT 20`,
         params
@@ -133,6 +130,10 @@ export class AuthService {
     if (isFromDb && user) {
       try {
         await this.db.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+        // Move passwords from the shared-salt format to a per-account salt
+        if (needsRehash(user.password_hash)) {
+          await this.db.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(cleanPwd), user.id]);
+        }
       } catch {}
     } else {
       // Check in UsersService (in-memory or admin created)
@@ -247,7 +248,8 @@ export class AuthService {
           `SELECT u.*, r.slug as role_slug FROM users u
            LEFT JOIN user_roles ur ON u.id = ur.user_id AND ur.tenant_id = u.tenant_id
            LEFT JOIN roles r ON ur.role_id = r.id
-           WHERE u.id::text = $1 AND u.is_active = true LIMIT 1`,
+           WHERE u.id::text = $1 AND u.is_active = true
+             AND EXISTS (SELECT 1 FROM tenants t WHERE t.id = u.tenant_id AND t.is_active = true) LIMIT 1`,
           [decoded.sub]
         );
         user = userRes.rows[0] || null;

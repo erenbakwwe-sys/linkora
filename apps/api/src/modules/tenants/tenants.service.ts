@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { randomUUID, scryptSync } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { hashPassword } from '../../common/security/password.js';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 
 export interface ProvisionSubCompanyResult {
@@ -186,7 +187,7 @@ export class TenantsService {
       ? adminName
       : `${this.slugify(adminName)}@${slug}.linkora`;
     const [first, ...rest] = adminName.includes('@') ? [adminName.split('@')[0]] : adminName.split(/\s+/);
-    const hash = scryptSync(password, 'linkora-secure-salt-2026', 32).toString('hex');
+    const hash = hashPassword(password);
     const u = await this.db.query(
       `INSERT INTO users (tenant_id, email, password_hash, first_name, last_name, default_mode, display_name)
        VALUES ($1, $2, $3, $4, $5, 'MANAGER', $6) RETURNING id`,

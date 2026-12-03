@@ -1,7 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
-import { scryptSync } from 'node:crypto';
 import { getPlatformTenantId, safeEqual } from '../../common/security/secrets.js';
+import { hashPassword, verifyPassword } from '../../common/security/password.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -264,8 +264,7 @@ export class UsersService implements OnModuleInit {
   }
 
   private hashPassword(password: string): string {
-    const salt = 'linkora-secure-salt-2026';
-    return scryptSync(password, salt, 32).toString('hex');
+    return hashPassword(password);
   }
 
   private getBuiltinPasswordHashes(): Record<string, string> {
@@ -302,13 +301,13 @@ export class UsersService implements OnModuleInit {
   verifyUserPassword(user: UserItem, password: string): boolean {
     if (!password) return false;
     if (user.passwordHash) {
-      return safeEqual(this.hashPassword(password), user.passwordHash);
+      return verifyPassword(password, user.passwordHash);
     }
     if (user.builtin) {
       // Per-account password hashes (JSON map email -> scrypt hash) configured in the environment
       const perUser = this.getBuiltinPasswordHashes()[user.email.toLowerCase()];
       if (perUser) {
-        return safeEqual(this.hashPassword(password), perUser);
+        return verifyPassword(password, perUser);
       }
       const configured = process.env.DEMO_USERS_PASSWORD;
       if (configured) return safeEqual(password, configured);

@@ -85,7 +85,8 @@
       "users": "Benutzer",
       "vacation": "Urlaub",
       "platform_customers": "Firmen (Plattform)",
-      "integrations": "Integrationen"
+      "integrations": "Integrationen",
+      "platform_leads": "Leads aller Firmen"
     }
   },
   "dashboard": {

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../common/services/database.service.js';
+import { runAsSystem } from '../../common/services/request-context.js';
 import { AgentStateService } from '../dialer/agent-state.service.js';
 
 export interface ActiveAgentDto {
@@ -91,6 +92,40 @@ export class DashboardService {
       returned,
       soldEur: Math.round((Number(r.sold_eur) || 0) * 100) / 100,
     };
+  }
+
+  /** New leads of the companies on the platform (for the platform operator's bell). */
+  async getCustomerLeadNotifications(since?: string, limit = 20) {
+    const sinceDate = since && !isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
+    return runAsSystem(async () => {
+      const where = `t.is_platform_customer = true`;
+      const [rows, unread] = await Promise.all([
+        this.db.query(
+          `SELECT l.id, l.first_name, l.last_name, l.created_at, t.name AS tenant_name, p.name AS project_name
+             FROM leads l JOIN tenants t ON t.id = l.tenant_id LEFT JOIN projects p ON p.id = l.project_id
+            WHERE ${where} ORDER BY l.created_at DESC LIMIT $1`,
+          [limit],
+        ),
+        this.db.query(
+          `SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM leads l JOIN tenants t ON t.id = l.tenant_id
+            WHERE ${where} AND ($1::timestamptz IS NULL OR l.created_at > $1::timestamptz) LIMIT 100) x`,
+          [sinceDate],
+        ),
+      ]);
+      return {
+        unread: unread.rows[0]?.n ?? 0,
+        items: rows.rows.map((r: any) => ({
+          id: `firmlead-${r.id}`,
+          leadId: r.id,
+          type: 'COMPANY_LEAD',
+          tone: 'info' as const,
+          title: `Neuer Lead · ${r.tenant_name}`,
+          body: `${[r.first_name, r.last_name].filter(Boolean).join(' ')}${r.project_name ? ` · ${r.project_name}` : ''}`,
+          createdAt: new Date(r.created_at).toISOString(),
+          href: `/platform-leads?lead=${r.id}`,
+        })),
+      };
+    });
   }
 
   /** Real figures from the database (no demo defaults). */

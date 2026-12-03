@@ -14,6 +14,7 @@ interface NotificationItem {
   title: string;
   body: string;
   createdAt: string;
+  href?: string;
 }
 
 const SEEN_KEY = 'linkora_notifications_seen_at';
@@ -158,10 +159,10 @@ export const FloatingWidgets: React.FC = () => {
                   return (
                     <li key={n.id}>
                       <Link
-                        href={`/leads?lead=${n.leadId}`}
+                        href={n.href || `/leads?lead=${n.leadId}`}
                         onClick={() => {
                           setIsNotificationsOpen(false);
-                          window.dispatchEvent(new CustomEvent('linkora:open-lead', { detail: n.leadId }));
+                          if (!n.href) window.dispatchEvent(new CustomEvent('linkora:open-lead', { detail: n.leadId }));
                         }}
                         className={`flex gap-3 px-4 py-3 hover:bg-slate-50 ${isNew ? 'bg-sky-50/60' : ''}`}
                       >

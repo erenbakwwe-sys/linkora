@@ -172,3 +172,82 @@ describe('Leadnodes callback time', () => {
     expect(payload!.custom_data.info).toContain('Rückrufwunsch: 01.12.2026 10:00 – 12:00');
   });
 });
+
+import {
+  LeadnodesDeliveryService,
+  leadnodesDailyCaps,
+  leadnodesErrorText,
+} from '../src/modules/marketplace/leadnodes-delivery.service.js';
+
+describe('Leadnodes delivery service', () => {
+  const realFetch = global.fetch;
+  const env = { ...process.env };
+  afterEach(() => {
+    global.fetch = realFetch;
+    process.env = { ...env };
+  });
+
+  it('limits Treppenlift to five leads per day by default', () => {
+    expect(leadnodesDailyCaps(undefined)).toEqual({ treppenlift: 5 });
+    expect(leadnodesDailyCaps('{"treppenlift":3,"photovoltaik":20}')).toEqual({ treppenlift: 3, photovoltaik: 20 });
+  });
+
+  it('explains 401/403/422 answers', () => {
+    expect(leadnodesErrorText(401, {})).toContain('Token ungültig');
+    expect(leadnodesErrorText(403, {})).toContain('Keine Berechtigung');
+    expect(leadnodesErrorText(422, { message: 'invalid', errors: { phone: ['The phone field is invalid.'] } })).toBe(
+      'Felder fehlerhaft (HTTP 422): The phone field is invalid.',
+    );
+  });
+
+  it('sends the technical PV test lead exactly as Leadnodes described it', async () => {
+    process.env.LEADNODES_TOKEN = 'abc|token';
+    delete process.env.LEADNODES_API_TOKEN;
+    const calls: any[] = [];
+    global.fetch = (async (url: string, init: any) => {
+      calls.push({ url, init });
+      return { status: 201, ok: true, text: async () => JSON.stringify({ lead_id: 4711, message: 'Lead has been successfully saved.' }) };
+    }) as any;
+    const svc = new LeadnodesDeliveryService({ query: async () => ({ rows: [] }) } as any);
+
+    expect((await svc.sendTestLead({ phone: '', email: 'x@y.de' })).ok).toBe(false);
+    const res = await svc.sendTestLead({ phone: '+49 170 0000000', email: 'test@calendra.example' });
+    expect(res).toMatchObject({ ok: true, leadId: 4711 });
+    expect(calls[0].url).toBe('https://app.leadnodes.com/api/v2/lead');
+    expect(calls[0].init.headers.Authorization).toBe('Bearer abc|token');
+    const body = JSON.parse(calls[0].init.body);
+    expect(body).toMatchObject({ lead_type_id: 668, first_name: 'Test', last_name: 'Calendra Group', zip_code: '04178', city: 'Leipzig' });
+    expect(body.custom_data.info).toBe('Technischer Test – bitte nicht kontaktieren');
+    expect(body.custom_data.record_file).toBeUndefined();
+  });
+
+  it('reads the lead types for the access check', async () => {
+    process.env.LEADNODES_API_TOKEN = 't';
+    global.fetch = (async (url: string) => {
+      expect(url).toBe('https://app.leadnodes.com/api/v2/lead/types');
+      return { status: 200, ok: true, text: async () => JSON.stringify({ data: [{ id: 668, name: 'Photovoltaik' }] }) };
+    }) as any;
+    const svc = new LeadnodesDeliveryService({ query: async () => ({ rows: [] }) } as any);
+    const res = await svc.checkAccess();
+    expect(res).toMatchObject({ ok: true, photovoltaik668: true, types: [{ id: 668, name: 'Photovoltaik' }] });
+  });
+
+  it('stops at the daily limit without calling Leadnodes', async () => {
+    process.env.LEADNODES_API_TOKEN = 't';
+    process.env.LEADNODES_LEAD_TYPES = '{"treppenlift":701}';
+    let fetched = false;
+    global.fetch = (async () => {
+      fetched = true;
+      return { status: 201, ok: true, text: async () => '{"lead_id":1}' };
+    }) as any;
+    const lead = { ...pvLead({}, { project_slug: 'treppenlift', project_name: 'Treppenlift' }) };
+    const db = {
+      query: async (sql: string) => (sql.includes('COUNT(*)') ? { rows: [{ n: 5 }] } : { rows: [lead] }),
+    };
+    const svc = new LeadnodesDeliveryService(db as any);
+    const res = await svc.deliver('11111111-1111-1111-1111-111111111111', lead.id);
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain('Tageslimit');
+    expect(fetched).toBe(false);
+  });
+});

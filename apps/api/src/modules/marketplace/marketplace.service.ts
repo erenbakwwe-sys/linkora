@@ -70,7 +70,7 @@ export class MarketplaceService {
       name: 'Leadnodes',
       companyIdentifier: 'LEADNODES',
       postEndpoint: process.env.LEADNODES_API_URL || 'https://app.leadnodes.com/api/v2/lead',
-      signingSecret: process.env.LEADNODES_API_TOKEN || '',
+      signingSecret: process.env.LEADNODES_API_TOKEN || process.env.LEADNODES_TOKEN || '',
     };
     this.inMemoryBuyers.set(leadnodes.id, leadnodes);
     this.inMemoryCriteria.set(leadnodes.id, [

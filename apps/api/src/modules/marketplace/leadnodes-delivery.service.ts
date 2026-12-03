@@ -1,10 +1,75 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
-import { buildLeadnodesPayload } from './leadnodes.payload.js';
+import { buildLeadnodesPayload, leadnodesLeadTypes, LEADNODES_PV_LEAD_TYPE_ID } from './leadnodes.payload.js';
 
 const DEFAULT_URL = 'https://app.leadnodes.com/api/v2/lead';
 const TIMEOUT_MS = 15000;
+
+/** Personal API token (Leadnodes calls the variable LEADNODES_TOKEN; LEADNODES_API_TOKEN works too). */
+export function leadnodesToken(): string {
+  return (process.env.LEADNODES_API_TOKEN || process.env.LEADNODES_TOKEN || '').trim();
+}
+
+/** Lead create URL; other endpoints are resolved relative to it (…/api/v2/lead/types). */
+function leadnodesUrl(suffix = ''): string {
+  return (process.env.LEADNODES_API_URL || DEFAULT_URL).replace(/\/+$/, '') + suffix;
+}
+
+/**
+ * Maximum leads per day and project. Treppenlift: up to five per day as agreed with Leadnodes.
+ * Override with LEADNODES_DAILY_CAPS={"treppenlift":5,"photovoltaik":20}.
+ */
+export function leadnodesDailyCaps(env: string | undefined = process.env.LEADNODES_DAILY_CAPS): Record<string, number> {
+  const caps: Record<string, number> = { treppenlift: 5 };
+  if (!env) return caps;
+  try {
+    for (const [slug, n] of Object.entries(JSON.parse(env) || {})) {
+      const v = Number(n);
+      if (Number.isInteger(v) && v >= 0) caps[slug.toLowerCase()] = v;
+    }
+  } catch {
+    /* invalid JSON: keep the defaults */
+  }
+  return caps;
+}
+
+async function callLeadnodes(method: 'GET' | 'POST', url: string, body?: unknown) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${leadnodesToken()}`,
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let response: any;
+    try {
+      response = JSON.parse(text);
+    } catch {
+      response = text.slice(0, 500);
+    }
+    return { httpStatus: res.status, ok: res.ok, response };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Human-readable reason for a failed Leadnodes call (401/403/422 as described by Leadnodes). */
+export function leadnodesErrorText(httpStatus: number, response: any): string {
+  const warnings = leadnodesWarnings(response);
+  const detail = warnings.length ? `: ${warnings.join(' ')}` : typeof response?.message === 'string' ? `: ${response.message}` : '';
+  if (httpStatus === 401) return `Token ungültig (HTTP 401)${detail}`;
+  if (httpStatus === 403) return `Keine Berechtigung (HTTP 403)${detail}`;
+  if (httpStatus === 422) return `Felder fehlerhaft (HTTP 422)${detail}`;
+  return `Leadnodes hat abgelehnt (HTTP ${httpStatus})${detail}`;
+}
 
 export interface LeadnodesDeliveryResult {
   leadId: string;
@@ -19,7 +84,11 @@ export interface LeadnodesDeliveryResult {
 /** Warning texts from a Leadnodes error answer: { data: [{ type: 'warning', msg: [...] }] }. */
 export function leadnodesWarnings(response: any): string[] {
   const data = response && typeof response === 'object' ? response.data : null;
-  if (!Array.isArray(data)) return [];
+  if (!Array.isArray(data)) {
+    // Laravel-style validation answer: { message, errors: { field: [..] } }
+    const errs = response && typeof response === 'object' ? response.errors : null;
+    return errs && typeof errs === 'object' ? Object.values(errs).flat().map(String) : [];
+  }
   return data.flatMap((d: any) => (Array.isArray(d?.msg) ? d.msg : d?.msg ? [d.msg] : [])).map(String);
 }
 
@@ -48,6 +117,71 @@ export class LeadnodesDeliveryService {
     return res.rows[0];
   }
 
+  /** Step 1 from Leadnodes: can we read the lead types with our token? (GET /api/v2/lead/types) */
+  async checkAccess() {
+    if (!leadnodesToken()) return { ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+    try {
+      const r = await callLeadnodes('GET', leadnodesUrl('/types'));
+      const list: any[] = Array.isArray(r.response) ? r.response : Array.isArray(r.response?.data) ? r.response.data : [];
+      const types = list.map((t: any) => ({ id: t?.id ?? t?.lead_type_id, name: t?.name ?? t?.title ?? t?.short_code ?? null }));
+      const pv = types.some((t) => Number(t.id) === LEADNODES_PV_LEAD_TYPE_ID);
+      return {
+        ok: r.ok,
+        httpStatus: r.httpStatus,
+        message: r.ok ? (pv ? 'Zugang ok – Photovoltaik (668) ist freigeschaltet' : 'Zugang ok, aber Photovoltaik (668) fehlt in der Liste') : leadnodesErrorText(r.httpStatus, r.response),
+        photovoltaik668: pv,
+        types,
+        configuredForProjects: leadnodesLeadTypes(),
+        dailyCaps: leadnodesDailyCaps(),
+        raw: r.ok && types.length === 0 ? r.response : undefined,
+      };
+    } catch (err: any) {
+      return { ok: false, message: `Leadnodes nicht erreichbar: ${err?.name === 'AbortError' ? 'Zeitüberschreitung' : err?.message || err}` };
+    }
+  }
+
+  /**
+   * Step 2 from Leadnodes: technical PV test lead, marked as test, with our own contact data.
+   * Not linked to any customer; no recording is sent.
+   */
+  async sendTestLead(input: { phone?: string; email?: string }) {
+    const phone = String(input?.phone || '').trim();
+    const email = String(input?.email || '').trim();
+    if ((phone.match(/\d/g) || []).length < 6) return { ok: false, message: 'Eigene Testnummer fehlt' };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, message: 'Eigene Test-E-Mail fehlt' };
+    if (!leadnodesToken()) return { ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+    const payload = {
+      lead_type_id: LEADNODES_PV_LEAD_TYPE_ID,
+      first_name: 'Test',
+      last_name: 'Calendra Group',
+      email,
+      phone,
+      zip_code: '04178',
+      city: 'Leipzig',
+      country_code: 'DE',
+      custom_data: {
+        info: 'Technischer Test – bitte nicht kontaktieren',
+        hausart: 'Ein-Zweifamilienhaus',
+        dachart: 'Satteldach',
+        stromspeicher: 'Ja',
+      },
+    };
+    try {
+      const r = await callLeadnodes('POST', leadnodesUrl(), payload);
+      const ok = r.ok && r.response?.lead_id != null;
+      this.logger.log(`Leadnodes test lead: ${ok ? `OK lead_id=${r.response.lead_id}` : `FAILED (${r.httpStatus})`}`);
+      return {
+        ok,
+        httpStatus: r.httpStatus,
+        leadId: ok ? r.response.lead_id : null,
+        message: ok ? `Test-Lead angenommen – Leadnodes lead_id ${r.response.lead_id}` : leadnodesErrorText(r.httpStatus, r.response),
+        response: r.response,
+      };
+    } catch (err: any) {
+      return { ok: false, message: `Leadnodes nicht erreichbar: ${err?.name === 'AbortError' ? 'Zeitüberschreitung' : err?.message || err}` };
+    }
+  }
+
   async preview(tenantId: string, leadId: string) {
     const lead = await this.loadLead(tenantId, leadId);
     const { payload, errors } = buildLeadnodesPayload(lead);
@@ -64,42 +198,36 @@ export class LeadnodesDeliveryService {
     const { payload, errors } = buildLeadnodesPayload(lead);
     if (!payload) return { leadId, ok: false, message: 'Lead unvollständig – nicht gesendet', errors };
 
-    const token = process.env.LEADNODES_API_TOKEN;
-    if (!token) return { leadId, ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+    if (!leadnodesToken()) return { leadId, ok: false, message: 'LEADNODES_API_TOKEN ist nicht konfiguriert' };
+
+    // Daily limit per project (e.g. Treppenlift: 5 per day)
+    const slug = String(lead.project_slug || '').toLowerCase();
+    const cap = leadnodesDailyCaps()[slug];
+    if (cap !== undefined) {
+      const sentToday = await this.db.query(
+        `SELECT COUNT(*)::int AS n FROM leads l LEFT JOIN projects p ON p.id = l.project_id
+          WHERE l.tenant_id = $1 AND lower(p.slug) = $2
+            AND l.extra_data->'leadnodesDelivery'->>'ok' = 'true'
+            AND (l.extra_data->'leadnodesDelivery'->>'sentAt')::timestamptz
+                >= date_trunc('day', NOW() AT TIME ZONE 'Europe/Berlin') AT TIME ZONE 'Europe/Berlin'`,
+        [tenantId, slug],
+      );
+      const n = sentToday.rows[0]?.n ?? 0;
+      if (n >= cap) {
+        return { leadId, ok: false, message: `Tageslimit für ${lead.project_name || slug} erreicht (${n}/${cap} heute an Leadnodes gesendet)` };
+      }
+    }
 
     let httpStatus = 0;
     let response: any = null;
     let ok = false;
     let message = '';
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      try {
-        const res = await fetch(process.env.LEADNODES_API_URL || DEFAULT_URL, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-        httpStatus = res.status;
-        const text = await res.text();
-        try {
-          response = JSON.parse(text);
-        } catch {
-          response = text.slice(0, 500);
-        }
-        ok = res.ok && !!response && typeof response === 'object' && response.lead_id != null;
-        const warnings = leadnodesWarnings(response);
-        message = ok
-          ? 'An Leadnodes übermittelt'
-          : `Leadnodes hat abgelehnt (HTTP ${res.status})${warnings.length ? `: ${warnings.join(' ')}` : ''}`;
-      } finally {
-        clearTimeout(timer);
-      }
+      const r = await callLeadnodes('POST', leadnodesUrl(), payload);
+      httpStatus = r.httpStatus;
+      response = r.response;
+      ok = r.ok && !!response && typeof response === 'object' && response.lead_id != null;
+      message = ok ? 'An Leadnodes übermittelt' : leadnodesErrorText(httpStatus, response);
     } catch (err: any) {
       message = `Leadnodes nicht erreichbar: ${err?.name === 'AbortError' ? 'Zeitüberschreitung' : err?.message || err}`;
     }

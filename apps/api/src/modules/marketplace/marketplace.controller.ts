@@ -7,7 +7,7 @@ import { PricingEngineService } from './pricing-engine.service.js';
 import { WalletLedgerService } from './wallet-ledger.service.js';
 import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
-import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
+import { LeadnodesDeliveryService, leadnodesToken, leadnodesDailyCaps } from './leadnodes-delivery.service.js';
 import { leadnodesLeadTypes } from './leadnodes.payload.js';
 import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
@@ -54,7 +54,23 @@ export class MarketplaceController {
   @Get('leadnodes/lead-types')
   @ApiOperation({ summary: 'Projekte, für die ein Leadnodes-Lead-Typ hinterlegt ist (Slug -> Lead-Typ-ID)' })
   leadnodesTypes() {
-    return { leadTypes: leadnodesLeadTypes(), configured: !!process.env.LEADNODES_API_TOKEN };
+    return { leadTypes: leadnodesLeadTypes(), configured: !!leadnodesToken(), dailyCaps: leadnodesDailyCaps() };
+  }
+
+  @Get('leadnodes/check')
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Leadnodes-Zugang prüfen: Lead-Typen mit unserem Token abrufen' })
+  leadnodesCheck() {
+    return this.leadnodes.checkAccess();
+  }
+
+  @Post('leadnodes/test-lead')
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Technischen PV-Test-Lead an Leadnodes senden (eigene Testnummer/-E-Mail)' })
+  leadnodesTestLead(@Body() body: { phone?: string; email?: string }) {
+    return this.leadnodes.sendTestLead(body || {});
   }
 
   @Get('leadnodes/leads/:id/preview')

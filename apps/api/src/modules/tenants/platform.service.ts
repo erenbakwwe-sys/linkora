@@ -5,10 +5,13 @@ import { runAsSystem, runAsTenant } from '../../common/services/request-context.
 import { LeadsService } from '../leads/leads.service.js';
 import { VipCallDeliveryService } from '../marketplace/vipcall-delivery.service.js';
 import { LeadnodesDeliveryService } from '../marketplace/leadnodes-delivery.service.js';
+import { HanseService } from '../hanse/hanse.service.js';
 import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
 
 /** Other leads (any company) of the same customer: same phone number or same e-mail address. */
 const DUPLICATES_SQL = `(SELECT COUNT(*) FROM leads d WHERE d.id <> l.id
+  AND COALESCE(d.extra_data->'hanseSource'->>'leadId', '') <> l.id::text
+  AND COALESCE(l.extra_data->'hanseSource'->>'leadId', '') <> d.id::text
   AND ((l.phone_e164 IS NOT NULL AND l.phone_e164 <> '' AND d.phone_e164 = l.phone_e164)
     OR (l.email IS NOT NULL AND l.email <> '' AND lower(d.email) = lower(l.email))))::int`;
 import { hashPassword } from '../../common/security/password.js';
@@ -73,6 +76,7 @@ export class PlatformService {
     @Optional() private readonly leads?: LeadsService,
     @Optional() private readonly vipcall?: VipCallDeliveryService,
     @Optional() private readonly leadnodes?: LeadnodesDeliveryService,
+    @Optional() private readonly hanse?: HanseService,
   ) {}
 
   /**
@@ -114,6 +118,7 @@ export class PlatformService {
                   l.extra_data->'platformAroundhome' AS platform_aroundhome,
                   l.extra_data->'platformLeadnodes' AS platform_leadnodes,
                   l.extra_data->'platformReview' AS platform_review,
+                  l.extra_data->'hanse' AS hanse,
                   ${DUPLICATES_SQL} AS duplicates
              FROM leads l
              JOIN tenants t ON t.id = l.tenant_id
@@ -241,6 +246,8 @@ export class PlatformService {
           [row.id, row.tenant_id, d.status, JSON.stringify(review), review.decision === 'OPEN'],
         );
         updated += r.rowCount || 0;
+        // Hanse Wasserfilter: a confirmed sale books the company's commission (150 / 200 €)
+        if (this.hanse) await this.hanse.syncCommission(row.tenant_id, row.id, review.decision === 'SOLD');
         await this.db
           .query(
             `INSERT INTO lead_events (lead_id, tenant_id, event_type, actor_type, payload)

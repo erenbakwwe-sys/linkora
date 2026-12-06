@@ -31,7 +31,7 @@ export class DashboardService {
     const sinceDate = since && !isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
     const where = `e.tenant_id = $1
         AND (
-          e.event_type IN ('AROUNDHOME_STATUS', 'AROUNDHOME_DELIVERY_FAILED', 'LEADNODES_DELIVERY_FAILED', 'LEAD_QC_APPROVED', 'LEAD_QC_REJECTED', 'PLATFORM_REVIEW')
+          e.event_type IN ('AROUNDHOME_STATUS', 'AROUNDHOME_DELIVERY_FAILED', 'LEADNODES_DELIVERY_FAILED', 'LEAD_QC_APPROVED', 'LEAD_QC_REJECTED', 'PLATFORM_REVIEW', 'HANSE_COMMISSION')
           OR (e.event_type = 'LEAD_CREATED' AND l.batch_id IS NULL)
         )`;
     const [rows, unread] = await Promise.all([
@@ -112,9 +112,28 @@ export class DashboardService {
           [sinceDate],
         ),
       ]);
+      const reports = await this.db.query(
+        `SELECT e.id, e.lead_id, e.created_at, l.first_name, l.last_name, t.name AS tenant_name
+           FROM lead_events e JOIN leads l ON l.id = e.lead_id JOIN tenants t ON t.id = e.tenant_id
+          WHERE e.event_type = 'HANSE_SALE_REPORTED' AND t.is_platform_customer = true
+            AND ($1::timestamptz IS NULL OR e.created_at > $1::timestamptz - interval '30 days')
+          ORDER BY e.created_at DESC LIMIT 20`,
+        [sinceDate],
+      );
+      const reportItems = reports.rows.map((r: any) => ({
+        id: `hansesale-${r.id}`,
+        leadId: r.lead_id,
+        type: 'HANSE_SALE_REPORTED',
+        tone: 'warning' as const,
+        title: `Verkauf gemeldet · ${r.tenant_name}`,
+        body: `${[r.first_name, r.last_name].filter(Boolean).join(' ')} · Hanse Wasserfilter – bitte bestätigen`,
+        createdAt: new Date(r.created_at).toISOString(),
+        href: `/platform-leads?lead=${r.lead_id}`,
+      }));
+      const newReports = sinceDate ? reportItems.filter((i: any) => i.createdAt > sinceDate).length : reportItems.length;
       return {
-        unread: unread.rows[0]?.n ?? 0,
-        items: rows.rows.map((r: any) => ({
+        unread: (unread.rows[0]?.n ?? 0) + newReports,
+        items: [...reportItems, ...rows.rows.map((r: any) => ({
           id: `firmlead-${r.id}`,
           leadId: r.id,
           type: 'COMPANY_LEAD',
@@ -123,7 +142,7 @@ export class DashboardService {
           body: `${[r.first_name, r.last_name].filter(Boolean).join(' ')}${r.project_name ? ` · ${r.project_name}` : ''}`,
           createdAt: new Date(r.created_at).toISOString(),
           href: `/platform-leads?lead=${r.id}`,
-        })),
+        }))].sort((a: any, b: any) => b.createdAt.localeCompare(a.createdAt)),
       };
     });
   }
@@ -315,6 +334,15 @@ export function describeNotification(r: any): NotificationItem {
       const d = String(p.decision || '');
       const tone = d === 'SOLD' || d === 'CONFIRMED' ? 'success' : d === 'STORNO' ? 'danger' : d === 'RETURNED' ? 'warning' : 'info';
       return { ...base, tone, title: `Calendra: ${p.label || d}`, body: `${name}${p.reason ? ` – ${p.reason}` : ''}` };
+    }
+    case 'HANSE_COMMISSION': {
+      const amount = Number(p.amount);
+      return {
+        ...base,
+        tone: 'success',
+        title: `Provision gebucht: ${Number.isFinite(amount) ? amount.toFixed(2).replace('.', ',') : '?'} €`,
+        body: `${name} · Hanse Wasserfilter`,
+      };
     }
     case 'LEADNODES_DELIVERY_FAILED':
       return { ...base, tone: 'danger', title: 'Übermittlung an Leadnodes fehlgeschlagen', body: `${name}${p.message ? ` – ${p.message}` : ''}` };

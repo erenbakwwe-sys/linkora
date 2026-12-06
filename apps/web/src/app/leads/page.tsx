@@ -201,6 +201,29 @@ export default function LeadsPage() {
   const [partnerToast, setPartnerToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [buyersList, setBuyersList] = useState<Array<{ id: string; name: string }>>([]);
 
+  // Hanse Wasserfilter (own product): commissions and whether this is the platform company
+  const [hanse, setHanse] = useState<{ platform: boolean; commission: { SELF: number; HANDOVER: number } } | null>(null);
+  const [hanseBusy, setHanseBusy] = useState(false);
+  useEffect(() => {
+    fetch('/api/hanse/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setHanse(d))
+      .catch(() => {});
+  }, []);
+  const hanseCall = async (url: string, body: any, okText: string) => {
+    setHanseBusy(true);
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await res.json().catch(() => null);
+      setPartnerToast(res.ok ? { type: 'success', message: okText } : { type: 'error', message: d?.message || `HTTP ${res.status}` });
+      setTimeout(() => setPartnerToast(null), 6000);
+      await fetchLeads();
+      if (selectedLeadId) await openDrawer(selectedLeadId);
+    } finally {
+      setHanseBusy(false);
+    }
+  };
+
   // Companies on the platform send through Calendra; Calendra sets the status
   const [viaPlatform, setViaPlatform] = useState(false);
   useEffect(() => {
@@ -1155,6 +1178,131 @@ export default function LeadsPage() {
                   )}
 
                   {!viaPlatform && isTreppenliftLead(leadDetail.lead) && <HyperionCard leadId={String(leadDetail.lead.id)} />}
+
+                  {(leadDetail.lead as any).project_slug === 'hansewasserfilter' && hanse && (() => {
+                    const ld: any = leadDetail.lead;
+                    const h = ld.extra_data?.hanse || {};
+                    const src = ld.extra_data?.hanseSource;
+                    const eurTxt = (n: number) => `${Number(n || 0).toLocaleString('de-DE')} €`;
+                    const btn = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-50';
+                    return (
+                      <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-4 space-y-3 text-slate-800">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-sky-800">Hanse Wasserfilter</span>
+                          {h.commission && (
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${h.commission.status === 'AUSGEZAHLT' ? 'bg-emerald-600 text-white' : 'bg-emerald-100 text-emerald-800'}`}>
+                              Provision {eurTxt(h.commission.amount)} · {h.commission.status === 'AUSGEZAHLT' ? 'ausgezahlt' : 'offen'}
+                            </span>
+                          )}
+                        </div>
+                        {hanse.platform ? (
+                          <>
+                            {src ? (
+                              <p className="text-xs">
+                                Übergeben von <strong>{src.company}</strong>
+                                {src.handedOverAt ? ` am ${new Date(src.handedOverAt).toLocaleString('de-DE')}` : ''} – Ergebnis geht an die Firma.
+                              </p>
+                            ) : (
+                              <p className="text-xs">Eigener Lead.</p>
+                            )}
+                            {h.followUpAt && (
+                              <p className="text-xs text-sky-900">Nachfass-Anruf geplant: {new Date(h.followUpAt).toLocaleString('de-DE')}</p>
+                            )}
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                disabled={hanseBusy}
+                                className={`${btn} bg-sky-700 hover:bg-sky-600`}
+                                onClick={() => {
+                                  const days = window.prompt('Wasseranalyse erledigt. Nachfass-Anruf in wie vielen Tagen?', '2');
+                                  if (days === null) return;
+                                  hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'ANALYSIS_DONE', followUpDays: Number(days) || 2 }, 'Rückruf für das Filterangebot angelegt.');
+                                }}
+                              >
+                                Wasseranalyse erledigt
+                              </button>
+                              <button
+                                disabled={hanseBusy}
+                                className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
+                                onClick={() =>
+                                  window.confirm('Wasserfilter verkauft? Die Firma bekommt den Status „Verkauft“ und ihre Provision.') &&
+                                  hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'SOLD' }, 'Verkauf gespeichert.')
+                                }
+                              >
+                                Verkauft
+                              </button>
+                              <button
+                                disabled={hanseBusy}
+                                className={`${btn} bg-rose-600 hover:bg-rose-500`}
+                                onClick={() => {
+                                  const note = window.prompt('Kein Interesse – Begründung (sieht die Firma):', 'Kein Interesse');
+                                  if (note === null) return;
+                                  hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'NO_INTEREST', note }, 'Gespeichert.');
+                                }}
+                              >
+                                Kein Interesse
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            {!h.mode && (
+                              <p className="text-xs">Noch nicht festgelegt, wer für den Wasserfilter nachtelefoniert.</p>
+                            )}
+                            {h.mode === 'HANDOVER' && (
+                              <p className="text-xs">
+                                An Calendra übergeben{h.handedOverAt ? ` am ${new Date(h.handedOverAt).toLocaleString('de-DE')}` : ''}. Calendra macht Wasseranalyse und
+                                Filterangebot – {eurTxt(hanse.commission.HANDOVER)} je Verkauf.
+                              </p>
+                            )}
+                            {h.mode === 'SELF' && (
+                              <p className="text-xs">
+                                Sie rufen selbst nach – {eurTxt(hanse.commission.SELF)} je Verkauf, nach Bestätigung durch Calendra.
+                                {h.saleReported && ` Verkauf gemeldet am ${new Date(h.saleReported.at).toLocaleString('de-DE')} – wartet auf Bestätigung.`}
+                              </p>
+                            )}
+                            {!h.commission && (
+                              <div className="flex flex-wrap gap-2">
+                                {h.mode !== 'HANDOVER' && (
+                                  <button
+                                    disabled={hanseBusy}
+                                    className={`${btn} bg-sky-700 hover:bg-sky-600`}
+                                    onClick={() =>
+                                      window.confirm(`An Calendra übergeben? Calendra ruft an, ${eurTxt(hanse.commission.HANDOVER)} je Verkauf.`) &&
+                                      hanseCall(`/api/hanse/leads/${ld.id}/mode`, { mode: 'HANDOVER' }, 'An Calendra übergeben.')
+                                    }
+                                  >
+                                    An Calendra übergeben ({eurTxt(hanse.commission.HANDOVER)})
+                                  </button>
+                                )}
+                                {!h.mode && (
+                                  <button
+                                    disabled={hanseBusy}
+                                    className={`${btn} bg-slate-700 hover:bg-slate-600`}
+                                    onClick={() => hanseCall(`/api/hanse/leads/${ld.id}/mode`, { mode: 'SELF' }, 'Sie rufen selbst nach.')}
+                                  >
+                                    Selbst nachtelefonieren ({eurTxt(hanse.commission.SELF)})
+                                  </button>
+                                )}
+                                {h.mode === 'SELF' && !h.saleReported && (
+                                  <button
+                                    disabled={hanseBusy}
+                                    className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
+                                    onClick={() => {
+                                      const note = window.prompt('Verkauf melden – kurze Notiz (z. B. Modell, Datum):', '');
+                                      if (note === null) return;
+                                      hanseCall(`/api/hanse/leads/${ld.id}/sale-report`, { note }, 'Verkauf gemeldet – Calendra bestätigt.');
+                                    }}
+                                  >
+                                    Verkauf melden
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {viaPlatform ? (
                     (() => {

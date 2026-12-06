@@ -94,12 +94,11 @@ export default function PlatformLeadsPage() {
     loadHanse();
   }, []);
   const payout = async (c: any) => {
-    if (!window.confirm(`${c.open_count} offene Provision(en) von „${c.name}“ über ${eur(c.open_eur)} € als ausgezahlt markieren?`)) return;
+    if (!window.confirm(`${c.open_count} offene Provision(en) von „${c.name}“ über ${eur(c.open_eur)} € (netto) auszahlen und Gutschrift erstellen?`)) return;
     const res = await fetch(`/api/hanse/platform/commissions/${c.id}/payout`, { method: 'POST' });
-    if (!res.ok) {
-      const d = await res.json().catch(() => null);
-      setError(d?.message || `HTTP ${res.status}`);
-    }
+    const d = await res.json().catch(() => null);
+    if (!res.ok) setError(d?.message || `HTTP ${res.status}`);
+    else if (d?.creditNote) window.alert(`Gutschrift ${d.creditNote.number} erstellt: ${eur(d.creditNote.gross)} € (netto ${eur(d.creditNote.net)} € + USt ${eur(d.creditNote.vat)} €). PDF unter „Hanse Wasserfilter → Gutschriften“.`);
     await loadHanse();
   };
   const [forwarding, setForwarding] = useState<string>('');
@@ -410,7 +409,7 @@ export default function PlatformLeadsPage() {
                     <td className="py-2.5 px-4 text-right">
                       {c.open_count > 0 && (
                         <button onClick={() => payout(c)} className="px-2.5 py-1 rounded-md border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-50">
-                          Als ausgezahlt markieren
+                          Auszahlen + Gutschrift
                         </button>
                       )}
                     </td>
@@ -521,6 +520,7 @@ export default function PlatformLeadsPage() {
                           {r.hanse.mode === 'HANDOVER' ? 'An uns übergeben' : 'Firma ruft selbst'}
                           {r.hanse.saleReported && !r.hanse.commission ? ' · Verkauf gemeldet' : ''}
                           {r.hanse.commission ? ` · Provision ${eur(r.hanse.commission.amount)} €` : ''}
+                          {r.hanse.sale ? ` · ${r.hanse.sale.model} ${eur(r.hanse.sale.priceGross)} €` : ''}
                         </div>
                       )}
                     </td>

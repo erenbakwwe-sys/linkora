@@ -5,6 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
 import { Public } from '../../common/guards/public.decorator.js';
 import { PlatformService, assertPlatformAdmin } from './platform.service.js';
+import { PartnerApplicationInput, PartnerApplicationsService } from './partner-applications.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { runAsSystem } from '../../common/services/request-context.js';
 
@@ -15,7 +16,37 @@ export class PlatformController {
     private readonly platform: PlatformService,
     private readonly auth: AuthService,
     @Optional() private readonly security?: SecurityService,
+    @Optional() private readonly applications?: PartnerApplicationsService,
   ) {}
+
+  // ---------------------------------------------------------------- "Partner werden"
+
+  @Public()
+  @Post('partner-applications')
+  @ApiOperation({ summary: 'Öffentlich: Bewerbung eines Callcenters als Partner' })
+  apply(@Body() body: PartnerApplicationInput, @Req() req: any) {
+    return this.applications!.apply(body || {}, requestInfo(req).ip);
+  }
+
+  @Get('partner-applications')
+  @ApiOperation({ summary: 'Calendra: Bewerbungen' })
+  applicationsList(@CurrentUser() user: any) {
+    assertPlatformAdmin(user);
+    return this.applications!.list();
+  }
+
+  @Post('partner-applications/:id/accept')
+  @ApiOperation({ summary: 'Calendra: Bewerbung annehmen – Firma anlegen und Einladungslink erzeugen' })
+  acceptApplication(@CurrentUser() user: any, @Param('id') id: string) {
+    assertPlatformAdmin(user);
+    return this.applications!.accept(id, user);
+  }
+
+  @Post('partner-applications/:id/reject')
+  rejectApplication(@CurrentUser() user: any, @Param('id') id: string) {
+    assertPlatformAdmin(user);
+    return this.applications!.reject(id, user);
+  }
 
   /** Every access to a company's data is written to its access log. */
   private async track(user: any, req: any, tenantId: string | undefined, action: any, entityId: string | undefined, details: any = {}) {

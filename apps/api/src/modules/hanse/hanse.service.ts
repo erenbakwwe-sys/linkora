@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { runAsSystem, runAsTenant } from '../../common/services/request-context.js';
@@ -23,6 +23,16 @@ export function hanseCommission(mode: HanseMode): number {
 }
 
 const MODE_LABEL: Record<HanseMode, string> = { SELF: 'Selbst nachtelefonieren', HANDOVER: 'An Calendra übergeben' };
+
+/** Details of a filter sale (for the revenue report). */
+export interface HanseSaleInput {
+  modelId?: string;
+  priceGross?: number | string;
+  payment?: 'EINMAL' | 'RATEN';
+  installments?: number | string;
+}
+
+export const PAYMENT_LABEL: Record<string, string> = { EINMAL: 'Einmalzahlung', RATEN: 'Ratenzahlung' };
 
 @Injectable()
 export class HanseService {
@@ -151,21 +161,143 @@ export class HanseService {
     return { mode: 'HANDOVER', commissionEur: hanseCommission('HANDOVER'), platformLeadId, duplicate: !!res.isDuplicate };
   }
 
+  // ------------------------------------------------------------------ filter models & sales
+
+  async filterModels(all = false) {
+    if (!isDatabaseConfigured()) return [];
+    const platform = getPlatformTenantId();
+    const r = await runAsTenant(platform, () =>
+      this.db.query(`SELECT * FROM hanse_filter_models WHERE tenant_id = $1 ${all ? '' : 'AND is_active'} ORDER BY name`, [platform]),
+    );
+    return r.rows.map((m: any) => ({ id: m.id, name: m.name, listPrice: m.list_price === null ? null : Number(m.list_price), isActive: !!m.is_active }));
+  }
+
+  async saveFilterModel(id: string | null, input: { name?: string; listPrice?: number | string | null; isActive?: boolean }) {
+    const platform = getPlatformTenantId();
+    const name = input?.name !== undefined ? String(input.name).trim().slice(0, 120) : undefined;
+    if (!id && (!name || name.length < 2)) throw new BadRequestException('Name des Filtermodells fehlt.');
+    if (name !== undefined && name.length < 2) throw new BadRequestException('Name des Filtermodells fehlt.');
+    let price: number | null | undefined;
+    if (input?.listPrice !== undefined) {
+      price = input.listPrice === null || input.listPrice === '' ? null : Math.round(Number(input.listPrice) * 100) / 100;
+      if (price !== null && (!Number.isFinite(price) || price < 0)) throw new BadRequestException('Ungültiger Listenpreis.');
+    }
+    const r = await runAsTenant(platform, () =>
+      id
+        ? this.db.query(
+            `UPDATE hanse_filter_models
+                SET name = COALESCE($3, name),
+                    list_price = CASE WHEN $4::boolean THEN $5::numeric ELSE list_price END,
+                    is_active = COALESCE($6, is_active)
+              WHERE id = $1 AND tenant_id = $2 RETURNING *`,
+            [id, platform, name ?? null, price !== undefined, price ?? null, input?.isActive ?? null],
+          )
+        : this.db.query(`INSERT INTO hanse_filter_models (tenant_id, name, list_price) VALUES ($1, $2, $3) RETURNING *`, [
+            platform,
+            name,
+            price ?? null,
+          ]),
+    );
+    if (!r.rows[0]) throw new NotFoundException('Filtermodell nicht gefunden.');
+    const m = r.rows[0];
+    return { id: m.id, name: m.name, listPrice: m.list_price === null ? null : Number(m.list_price), isActive: !!m.is_active };
+  }
+
+  /** Validates sale details: model of the list, price, one-off payment or instalments. */
+  async cleanSale(input?: HanseSaleInput | null, required = true) {
+    if (!input || (!input.modelId && input.priceGross === undefined)) {
+      if (required) throw new BadRequestException('Bitte Filtermodell und Preis angeben.');
+      return null;
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(String(input.modelId || ''))) throw new BadRequestException('Bitte ein Filtermodell wählen.');
+    const models = await this.filterModels(true);
+    const model = models.find((m) => m.id === input.modelId);
+    if (!model) throw new BadRequestException('Filtermodell nicht gefunden.');
+    const price = Math.round(Number(String(input.priceGross ?? '').replace(',', '.')) * 100) / 100;
+    if (!Number.isFinite(price) || price <= 0 || price > 100000) throw new BadRequestException('Bitte den Verkaufspreis (brutto) angeben.');
+    const payment = input.payment === 'RATEN' ? 'RATEN' : 'EINMAL';
+    const installments = payment === 'RATEN' ? Math.round(Number(input.installments)) : 1;
+    if (payment === 'RATEN' && (!Number.isFinite(installments) || installments < 2 || installments > 120)) {
+      throw new BadRequestException('Anzahl der Raten: 2 bis 120.');
+    }
+    return { modelId: model.id, model: model.name, priceGross: price, payment, installments, soldAt: new Date().toISOString() };
+  }
+
+  /**
+   * Filter sales: Calendra's own (incl. handed-over leads) and those of companies calling
+   * themselves – per month, per model and per source.
+   */
+  async revenueReport(from?: string, to?: string) {
+    if (!isDatabaseConfigured()) return { totals: { count: 0, revenue: 0, avg: 0 }, byMonth: [], byModel: [], bySource: [], sales: [], withoutDetails: 0 };
+    const platform = getPlatformTenantId();
+    const f = /^\d{4}-\d{2}-\d{2}$/.test(from || '') ? from : null;
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(to || '') ? to : null;
+    const r = await runAsSystem(() =>
+      this.db.query(
+        `SELECT l.id, l.tenant_id, l.first_name, l.last_name, l.updated_at, tn.name AS company,
+                l.extra_data->'hanse'->'sale' AS sale, l.extra_data->'hanseSource'->>'company' AS source_company
+           FROM leads l JOIN tenants tn ON tn.id = l.tenant_id
+          WHERE l.project_id = $1 AND l.status = 'SOLD'
+            AND (l.tenant_id = $2 OR (tn.is_platform_customer AND l.extra_data->'hanse'->>'mode' = 'SELF'))
+            AND ($3::date IS NULL OR COALESCE((l.extra_data->'hanse'->'sale'->>'soldAt')::timestamptz, l.updated_at) >= $3::date)
+            AND ($4::date IS NULL OR COALESCE((l.extra_data->'hanse'->'sale'->>'soldAt')::timestamptz, l.updated_at) < ($4::date + 1))
+          ORDER BY COALESCE((l.extra_data->'hanse'->'sale'->>'soldAt')::timestamptz, l.updated_at) DESC`,
+        [HANSE_PROJECT_ID, platform, f, t],
+      ),
+    );
+    const sales = r.rows.map((x: any) => {
+      const own = x.tenant_id === platform;
+      return {
+        leadId: x.id,
+        customer: [x.first_name, x.last_name].filter(Boolean).join(' '),
+        source: own ? (x.source_company ? `${x.source_company} (übergeben)` : 'Calendra direkt') : `${x.company} (selbst)`,
+        model: x.sale?.model || null,
+        priceGross: x.sale ? Number(x.sale.priceGross) || 0 : null,
+        payment: x.sale?.payment || null,
+        installments: x.sale?.installments || null,
+        soldAt: x.sale?.soldAt || new Date(x.updated_at).toISOString(),
+      };
+    });
+    const withDetails = sales.filter((s) => s.priceGross !== null);
+    const group = (key: (s: any) => string) => {
+      const m = new Map<string, { key: string; count: number; revenue: number }>();
+      for (const s of withDetails) {
+        const k = key(s);
+        const g = m.get(k) || { key: k, count: 0, revenue: 0 };
+        g.count += 1;
+        g.revenue = Math.round((g.revenue + (s.priceGross || 0)) * 100) / 100;
+        m.set(k, g);
+      }
+      return Array.from(m.values()).map((g) => ({ ...g, avg: g.count ? Math.round((g.revenue / g.count) * 100) / 100 : 0 }));
+    };
+    const revenue = Math.round(withDetails.reduce((a, s) => a + (s.priceGross || 0), 0) * 100) / 100;
+    return {
+      totals: { count: sales.length, revenue, avg: withDetails.length ? Math.round((revenue / withDetails.length) * 100) / 100 : 0 },
+      withoutDetails: sales.length - withDetails.length,
+      byMonth: group((s) => s.soldAt.slice(0, 7)).sort((a, b) => b.key.localeCompare(a.key)),
+      byModel: group((s) => s.model || '–').sort((a, b) => b.revenue - a.revenue),
+      byPayment: group((s) => PAYMENT_LABEL[s.payment] || '–'),
+      bySource: group((s) => s.source).sort((a, b) => b.revenue - a.revenue),
+      sales,
+    };
+  }
+
   /** SELF mode: the company reports a sale; Calendra confirms it (status Verkauft → commission). */
-  async reportSale(tenantId: string, leadId: string, note: string, actor?: { id?: string; email?: string }) {
+  async reportSale(tenantId: string, leadId: string, note: string, actor?: { id?: string; email?: string }, saleInput?: HanseSaleInput) {
     const lead = await this.loadLead(tenantId, leadId);
     const h = lead.extra_data?.hanse || {};
     if (h.mode !== 'SELF') throw new BadRequestException('Verkäufe meldet nur, wer selbst nachtelefoniert.');
     if (h.commission) throw new BadRequestException('Der Verkauf ist bereits bestätigt.');
-    const report = { at: new Date().toISOString(), note: String(note || '').trim().slice(0, 500) || null, by: actor?.email || null };
+    const sale = await this.cleanSale(saleInput, true);
+    const report = { at: new Date().toISOString(), note: String(note || '').trim().slice(0, 500) || null, by: actor?.email || null, sale };
     // back into Calendra's "Zu prüfen" list
     await this.db.query(
       `UPDATE leads
           SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb) - 'platformReview', '{hanse}',
-                                     COALESCE(extra_data->'hanse', '{}'::jsonb) || jsonb_build_object('saleReported', $3::jsonb)),
+                                     COALESCE(extra_data->'hanse', '{}'::jsonb) || jsonb_build_object('saleReported', $3::jsonb, 'sale', $4::jsonb)),
               status = 'QC_PENDING', updated_at = NOW()
         WHERE id = $1 AND tenant_id = $2`,
-      [leadId, tenantId, JSON.stringify(report)],
+      [leadId, tenantId, JSON.stringify(report), JSON.stringify(sale)],
     );
     await this.event(tenantId, leadId, 'HANSE_SALE_REPORTED', report);
     return { reported: true };
@@ -179,7 +311,7 @@ export class HanseService {
   async platformOutcome(
     platformLeadId: string,
     outcome: 'ANALYSIS_DONE' | 'SOLD' | 'NO_INTEREST',
-    opts: { note?: string; followUpDays?: number; actor?: { id?: string; email?: string } } = {},
+    opts: { note?: string; followUpDays?: number; actor?: { id?: string; email?: string }; sale?: HanseSaleInput } = {},
   ) {
     const platform = getPlatformTenantId();
     const lead = await runAsTenant(platform, () => this.loadLead(platform, platformLeadId));
@@ -203,13 +335,15 @@ export class HanseService {
     }
     if (outcome !== 'SOLD' && outcome !== 'NO_INTEREST') throw new BadRequestException('Unbekanntes Ergebnis.');
     const sold = outcome === 'SOLD';
+    const sale = sold ? await this.cleanSale(opts.sale, true) : null;
     await runAsTenant(platform, async () => {
+      if (sale) await this.mergeHanse(platform, platformLeadId, { sale });
       await this.db.query(`UPDATE leads SET status = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, [
         platformLeadId,
         platform,
         sold ? 'SOLD' : 'STORNO',
       ]);
-      await this.event(platform, platformLeadId, sold ? 'HANSE_SOLD' : 'HANSE_NO_INTEREST', { note: note || null, by: opts.actor?.email || null });
+      await this.event(platform, platformLeadId, sold ? 'HANSE_SOLD' : 'HANSE_NO_INTEREST', { note: note || null, sale, by: opts.actor?.email || null });
     });
     if (source?.tenantId && source?.leadId) {
       await runAsTenant(source.tenantId, () =>
@@ -301,24 +435,5 @@ export class HanseService {
       ),
     );
     return r.rows;
-  }
-
-  /** Marks all open commissions of a company as paid out. */
-  async payout(tenantId: string, actor?: { email?: string }) {
-    if (!/^[0-9a-f-]{36}$/i.test(tenantId || '')) throw new NotFoundException('Firma nicht gefunden.');
-    return runAsTenant(tenantId, async () => {
-      const t = await this.db.query(`SELECT is_platform_customer FROM tenants WHERE id = $1`, [tenantId]);
-      if (!t.rows[0]?.is_platform_customer) throw new ForbiddenException('Keine Firma der Plattform.');
-      const paidAt = new Date().toISOString();
-      const r = await this.db.query(
-        `UPDATE leads
-            SET extra_data = jsonb_set(extra_data, '{hanse,commission}',
-                  (extra_data->'hanse'->'commission') || jsonb_build_object('status', 'AUSGEZAHLT', 'paidAt', $3::text, 'paidBy', $4::text))
-          WHERE tenant_id = $1 AND project_id = $2 AND extra_data->'hanse'->'commission'->>'status' = 'OFFEN'
-          RETURNING (extra_data->'hanse'->'commission'->>'amount')::numeric AS amount`,
-        [tenantId, HANSE_PROJECT_ID, paidAt, actor?.email || ''],
-      );
-      return { paid: r.rowCount || 0, amountEur: r.rows.reduce((a: number, x: any) => a + Number(x.amount), 0), paidAt };
-    });
   }
 }

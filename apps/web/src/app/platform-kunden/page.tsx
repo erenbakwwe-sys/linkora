@@ -86,6 +86,31 @@ export default function PlatformCustomersPage() {
     }
   };
 
+  // applications from the "Partner werden" page
+  const [applications, setApplications] = useState<any[]>([]);
+  const loadApplications = () =>
+    fetch('/api/platform/partner-applications', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setApplications(Array.isArray(d) ? d : []))
+      .catch(() => undefined);
+  useEffect(() => {
+    loadApplications();
+  }, []);
+  const decide = async (a: any, accept: boolean) => {
+    if (!window.confirm(accept ? `„${a.company}“ annehmen und Firma mit Einladungslink anlegen?` : `Bewerbung von „${a.company}“ ablehnen?`)) return;
+    const res = await fetch(`/api/platform/partner-applications/${a.id}/${accept ? 'accept' : 'reject'}`, { method: 'POST' });
+    const d = await res.json().catch(() => null);
+    if (!res.ok) {
+      setError(d?.message || `HTTP ${res.status}`);
+      return;
+    }
+    if (accept) {
+      showInvite(a.company, d.adminEmail, d.invitePath, d.inviteExpiresAt);
+      await load();
+    }
+    await loadApplications();
+  };
+
   const reinvite = async (c: Customer) => {
     setError('');
     const res = await fetch(`/api/platform/customers/${c.id}/invite`, { method: 'POST' });
@@ -233,6 +258,44 @@ export default function PlatformCustomersPage() {
             </button>
           </div>
         </form>
+
+        {applications.length > 0 && (
+          <div className="bg-white rounded-xl border border-sky-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b bg-sky-50/60">
+              <h2 className="font-bold text-slate-900">Bewerbungen („Partner werden“)</h2>
+              <p className="text-xs text-slate-500">Annehmen legt die Firma an und erzeugt den Einladungslink für den Ansprechpartner.</p>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {applications.map((a) => (
+                <div key={a.id} className={`px-4 py-3 flex flex-wrap items-start gap-3 text-sm ${a.status === 'NEU' ? '' : 'text-slate-400'}`}>
+                  <div className="flex-1 min-w-[240px]">
+                    <div className="font-semibold text-slate-900">
+                      {a.company} <span className="font-normal text-xs text-slate-400">· {fmtDate(a.createdAt)}</span>
+                    </div>
+                    <div className="text-xs">
+                      {a.contactName} · {a.email}
+                      {a.phone ? ` · ${a.phone}` : ''}
+                      {a.agents ? ` · ${a.agents} Agenten` : ''}
+                    </div>
+                    {a.message && <div className="text-xs text-slate-500 mt-1 whitespace-pre-line">{a.message}</div>}
+                  </div>
+                  {a.status === 'NEU' ? (
+                    <div className="flex gap-2">
+                      <button onClick={() => decide(a, true)} className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-xs font-semibold">
+                        Annehmen
+                      </button>
+                      <button onClick={() => decide(a, false)} className="px-2.5 py-1 rounded-md border border-slate-300 text-xs font-semibold text-slate-600">
+                        Ablehnen
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-semibold">{a.status === 'ANGENOMMEN' ? `Angenommen${a.tenantName ? ` → ${a.tenantName}` : ''}` : 'Abgelehnt'}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">

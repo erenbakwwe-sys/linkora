@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { HanseBookingPanel } from '@/components/hanse/HanseBookingPanel';
+import { HanseSaleModal } from '@/components/hanse/HanseSaleModal';
 import { AppShell } from '@/components/shell/AppShell';
 import { HyperionCard, isTreppenliftLead } from '@/components/leads/HyperionCard';
 import { LeadEditForm } from '@/components/leads/LeadEditForm';
@@ -204,6 +206,7 @@ export default function LeadsPage() {
   // Hanse Wasserfilter (own product): commissions and whether this is the platform company
   const [hanse, setHanse] = useState<{ platform: boolean; commission: { SELF: number; HANDOVER: number } } | null>(null);
   const [hanseBusy, setHanseBusy] = useState(false);
+  const [hanseSale, setHanseSale] = useState<{ leadId: string; kind: 'outcome' | 'report' } | null>(null);
   useEffect(() => {
     fetch('/api/hanse/settings')
       .then((r) => (r.ok ? r.json() : null))
@@ -1208,6 +1211,20 @@ export default function LeadsPage() {
                             {h.followUpAt && (
                               <p className="text-xs text-sky-900">Nachfass-Anruf geplant: {new Date(h.followUpAt).toLocaleString('de-DE')}</p>
                             )}
+                            {h.sale && (
+                              <p className="text-xs text-emerald-800">
+                                Verkauft: {h.sale.model} · {eurTxt(h.sale.priceGross)} brutto ·{' '}
+                                {h.sale.payment === 'RATEN' ? `${h.sale.installments} Raten` : 'Einmalzahlung'}
+                              </p>
+                            )}
+                            <HanseBookingPanel
+                              leadId={String(ld.id)}
+                              postalCode={ld.postal_code}
+                              onChanged={(message, ok) => {
+                                setPartnerToast({ type: ok ? 'success' : 'error', message });
+                                setTimeout(() => setPartnerToast(null), 6000);
+                              }}
+                            />
                             <div className="flex flex-wrap gap-2">
                               <button
                                 disabled={hanseBusy}
@@ -1223,10 +1240,7 @@ export default function LeadsPage() {
                               <button
                                 disabled={hanseBusy}
                                 className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
-                                onClick={() =>
-                                  window.confirm('Wasserfilter verkauft? Die Firma bekommt den Status „Verkauft“ und ihre Provision.') &&
-                                  hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'SOLD' }, 'Verkauf gespeichert.')
-                                }
+                                onClick={() => setHanseSale({ leadId: String(ld.id), kind: 'outcome' })}
                               >
                                 Verkauft
                               </button>
@@ -1287,11 +1301,7 @@ export default function LeadsPage() {
                                   <button
                                     disabled={hanseBusy}
                                     className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
-                                    onClick={() => {
-                                      const note = window.prompt('Verkauf melden – kurze Notiz (z. B. Modell, Datum):', '');
-                                      if (note === null) return;
-                                      hanseCall(`/api/hanse/leads/${ld.id}/sale-report`, { note }, 'Verkauf gemeldet – Calendra bestätigt.');
-                                    }}
+                                    onClick={() => setHanseSale({ leadId: String(ld.id), kind: 'report' })}
                                   >
                                     Verkauf melden
                                   </button>
@@ -1299,6 +1309,22 @@ export default function LeadsPage() {
                               </div>
                             )}
                           </>
+                        )}
+                        {hanseSale && hanseSale.leadId === String(ld.id) && (
+                          <HanseSaleModal
+                            title={hanseSale.kind === 'outcome' ? 'Wasserfilter verkauft' : 'Verkauf melden'}
+                            withNote={hanseSale.kind === 'report'}
+                            busy={hanseBusy}
+                            onCancel={() => setHanseSale(null)}
+                            onSubmit={async (sale, note) => {
+                              setHanseSale(null);
+                              if (hanseSale.kind === 'outcome') {
+                                await hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'SOLD', sale }, 'Verkauf gespeichert.');
+                              } else {
+                                await hanseCall(`/api/hanse/leads/${ld.id}/sale-report`, { note, sale }, 'Verkauf gemeldet – Calendra bestätigt.');
+                              }
+                            }}
+                          />
                         )}
                       </div>
                     );

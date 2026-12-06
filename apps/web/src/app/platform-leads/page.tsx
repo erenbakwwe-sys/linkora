@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
+import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
 import { Inbox, RefreshCw, Search, X, Building2, ShieldCheck, ShieldAlert, Send, Download, Copy } from 'lucide-react';
 
 interface CompanyLead {
@@ -256,6 +257,7 @@ export default function PlatformLeadsPage() {
   return (
     <AppShell>
       <div className="space-y-5">
+        <MfaRequiredNotice />
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 border-b pb-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">

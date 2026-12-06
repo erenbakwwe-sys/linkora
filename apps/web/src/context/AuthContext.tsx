@@ -14,6 +14,9 @@ export interface User {
   tenantId: string;
   callerIdNumber?: string | null;
   team?: string;
+  /** signed in with the second factor in this session */
+  mfa?: boolean;
+  totpEnabled?: boolean;
 }
 
 export interface Tenant {
@@ -36,7 +39,9 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string, tenantSlug?: string) => Promise<void>;
+  /** Returns `{ mfaToken }` when the account needs the code from the authenticator app. */
+  login: (email: string, password: string, tenantSlug?: string) => Promise<{ mfaToken?: string } | void>;
+  verifyMfa: (mfaToken: string, code: string) => Promise<void>;
   switchMode: () => Promise<void>;
   switchTenant: (tenantId: string) => Promise<void>;
   logout: () => void;
@@ -63,7 +68,7 @@ function isApiRequest(url: string): boolean {
 }
 
 function isAuthEndpoint(url: string): boolean {
-  return /\/api\/(v1\/)?auth\/(login|refresh)/.test(url);
+  return /\/api\/(v1\/)?auth\/(login|refresh|mfa)/.test(url);
 }
 
 let refreshInFlight: Promise<string | null> | null = null;
@@ -150,6 +155,7 @@ const AuthContext = createContext<AuthContextType>({
   isAuthenticated: false,
   isLoading: true,
   login: async () => {},
+  verifyMfa: async () => {},
   switchMode: async () => {},
   switchTenant: async () => {},
   logout: () => {},
@@ -248,7 +254,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (res.ok) {
-      persistSession(await res.json());
+      const data = await res.json();
+      if (data?.mfaRequired && data?.mfaToken) return { mfaToken: String(data.mfaToken) };
+      persistSession(data);
       return;
     }
 
@@ -259,6 +267,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : errJson.message
       : null;
     throw new Error(backendError || 'Ungültige Anmeldedaten.');
+  };
+
+  const verifyMfa = async (mfaToken: string, code: string) => {
+    let res: Response;
+    try {
+      res = await fetch('/api/v1/auth/mfa/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mfaToken, code: (code || '').trim() }),
+      });
+    } catch {
+      throw new Error('Server nicht erreichbar. Bitte versuchen Sie es später erneut.');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const m = data?.message;
+      throw new Error((Array.isArray(m) ? m[0] : m) || 'Der Code ist falsch.');
+    }
+    persistSession(data);
   };
 
   const switchMode = async () => {
@@ -325,6 +352,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        verifyMfa,
         switchMode,
         switchTenant,
         logout,

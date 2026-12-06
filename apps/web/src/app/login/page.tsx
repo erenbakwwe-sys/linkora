@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Lock, Mail, Building, ArrowRight, ShieldCheck, Sparkles, Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 export default function LoginPage() {
-  const { login, isAuthenticated, user } = useAuth();
+  const { login, verifyMfa, isAuthenticated, user } = useAuth();
   const { locale, setLocale } = useI18n();
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -17,6 +17,9 @@ export default function LoginPage() {
   const [tenantSlug, setTenantSlug] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // second step: code from the authenticator app
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
 
   const isTr = locale === 'tr';
   const isEn = locale === 'en';
@@ -50,7 +53,12 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      await login(cleanEmail, cleanPassword, tenantSlug.trim());
+      const res = await login(cleanEmail, cleanPassword, tenantSlug.trim());
+      if (res && res.mfaToken) {
+        setMfaToken(res.mfaToken);
+        setMfaCode('');
+        return;
+      }
       router.push('/dashboard');
     } catch (err: any) {
       setError(
@@ -61,6 +69,22 @@ export default function LoginPage() {
             ? 'Login failed. Please check your credentials.'
             : 'Login fehlgeschlagen. Bitte überprüfen Sie Ihre Anmeldedaten.')
       );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await verifyMfa(mfaToken, mfaCode);
+      router.push('/dashboard');
+    } catch (err: any) {
+      setError(err.message || (isTr ? 'Kod yanlış.' : isEn ? 'Wrong code.' : 'Der Code ist falsch.'));
+      if (/Anmeldung ist abgelaufen/i.test(String(err?.message || ''))) setMfaToken(null);
     } finally {
       setLoading(false);
     }
@@ -145,6 +169,48 @@ export default function LoginPage() {
             </div>
           )}
 
+          {mfaToken ? (
+            <form className="space-y-4" onSubmit={handleMfa}>
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                {isTr ? 'İki adımlı giriş' : isEn ? 'Two-step sign-in' : 'Zwei-Faktor-Anmeldung'}
+              </div>
+              <p className="text-xs text-slate-400">
+                {isTr
+                  ? 'Authenticator uygulamanızdaki 6 haneli kodu veya bir kurtarma kodunu girin.'
+                  : isEn
+                  ? 'Enter the 6-digit code from your authenticator app or a recovery code.'
+                  : 'Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App oder einen Wiederherstellungscode ein.'}
+              </p>
+              <input
+                autoFocus
+                inputMode="text"
+                autoComplete="one-time-code"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="123456"
+                className="w-full bg-[#11192e] border border-slate-700/80 rounded-xl px-3 py-3 text-center text-lg tracking-[0.3em] text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-400"
+              />
+              <button
+                type="submit"
+                disabled={loading || mfaCode.trim().length < 6}
+                className="w-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 disabled:opacity-50 text-navy-950 font-bold py-3 rounded-xl text-xs flex items-center justify-center space-x-2 cursor-pointer"
+              >
+                <span>{loading ? '…' : isTr ? 'Onayla' : isEn ? 'Confirm' : 'Bestätigen'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMfaToken(null);
+                  setError(null);
+                }}
+                className="w-full text-xs text-slate-400 hover:text-slate-200"
+              >
+                {isTr ? 'Geri' : isEn ? 'Back' : 'Zurück'}
+              </button>
+            </form>
+          ) : (
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -221,6 +287,7 @@ export default function LoginPage() {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+          )}
 
           {/* Security & Compliance Footer */}
           <div className="mt-8 pt-5 border-t border-slate-800/80 text-center space-y-2 select-none">

@@ -16,6 +16,12 @@ export class AuthController {
   }
 
   @Public()
+  @Post('mfa/verify')
+  async verifyMfa(@Body() body: { mfaToken?: string; code?: string }) {
+    return runAsSystem(() => this.authService.verifyMfa(String(body?.mfaToken || ''), String(body?.code || '')));
+  }
+
+  @Public()
   @Post('refresh')
   async refresh(@Body() body: { refreshToken: string }) {
     return runAsSystem(() => this.authService.refreshToken(body?.refreshToken));
@@ -26,7 +32,7 @@ export class AuthController {
     if (body?.mode !== 'MANAGER' && body?.mode !== 'AGENT') {
       throw new BadRequestException('mode must be MANAGER or AGENT');
     }
-    return this.authService.switchMode(req.user.sub, body.mode, req.user.role, req.user.tenantId);
+    return this.authService.switchMode(req.user.sub, body.mode, req.user.role, req.user.tenantId, !!req.user.mfa);
   }
 
   @Post('switch-tenant')
@@ -34,7 +40,7 @@ export class AuthController {
     if (!body?.tenantId || typeof body.tenantId !== 'string') {
       throw new BadRequestException('tenantId is required');
     }
-    return this.authService.switchTenant(req.user.sub, req.user.tenantId, body.tenantId, req.user.role);
+    return this.authService.switchTenant(req.user.sub, req.user.tenantId, body.tenantId, req.user.role, !!req.user.mfa);
   }
 
   @Get('me')

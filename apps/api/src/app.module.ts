@@ -28,6 +28,7 @@ import { HyperionModule } from './modules/integrations/hyperion/hyperion.module.
 import { PartnerInboundModule } from './modules/partner-inbound/partner-inbound.module.js';
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
 import { HanseModule } from './modules/hanse/hanse.module.js';
+import { SecurityModule } from './modules/security/security.module.js';
 
 import { UsersService } from './modules/users/users.service.js';
 import { UsersController } from './modules/users/users.controller.js';
@@ -57,6 +58,7 @@ import { BootstrapService } from './modules/system/bootstrap.service.js';
     PartnerInboundModule,
     IntegrationsModule,
     HanseModule,
+    SecurityModule,
   ],
   controllers: [
     AuthController,

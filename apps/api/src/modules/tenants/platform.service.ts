@@ -6,6 +6,7 @@ import { LeadsService } from '../leads/leads.service.js';
 import { VipCallDeliveryService } from '../marketplace/vipcall-delivery.service.js';
 import { LeadnodesDeliveryService } from '../marketplace/leadnodes-delivery.service.js';
 import { HanseService } from '../hanse/hanse.service.js';
+import { legalVersions } from '../security/security.service.js';
 import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
 
 /** Other leads (any company) of the same customer: same phone number or same e-mail address. */
@@ -58,9 +59,17 @@ export function slugify(name: string): string {
 }
 
 /** Only administrators of the platform company may manage other companies. */
-export function assertPlatformAdmin(user: { tenantId?: string; role?: string } | undefined) {
+export function assertPlatformAdmin(user: { tenantId?: string; role?: string; mfa?: boolean } | undefined) {
   if (!user || !isPlatformTenant(user.tenantId) || !['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user.role))) {
     throw new ForbiddenException('Nur Administratoren der Plattform dürfen Firmen verwalten.');
+  }
+  // Access to other companies' data requires the two-factor sign-in
+  if (!user.mfa && process.env.PLATFORM_REQUIRE_2FA !== 'false') {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'MFA_REQUIRED',
+      message: 'Für die Plattform-Verwaltung ist die Zwei-Faktor-Anmeldung nötig. Bitte unter „Sicherheit“ einrichten und neu anmelden.',
+    });
   }
 }
 
@@ -169,7 +178,7 @@ export class PlatformService {
     if (target !== 'aroundhome' && target !== 'leadnodes') throw new BadRequestException('Unbekannter Abnehmer.');
     const service: any = target === 'aroundhome' ? this.vipcall : this.leadnodes;
     if (!service) throw new BadRequestException('Abnehmer nicht verfügbar.');
-    const results: { leadId: string; ok: boolean; skipped?: boolean; message: string }[] = [];
+    const results: { leadId: string; tenantId?: string; ok: boolean; skipped?: boolean; message: string }[] = [];
     for (const id of ids) {
       try {
         const row = (
@@ -188,11 +197,11 @@ export class PlatformService {
         }
         const dup = await this.findForwardedDuplicate(row, target);
         if (dup) {
-          results.push({ leadId: id, ok: false, skipped: true, message: `Doppelt – derselbe Kunde wurde bereits gesendet (${dup}).` });
+          results.push({ leadId: id, tenantId: row.tenant_id, ok: false, skipped: true, message: `Doppelt – derselbe Kunde wurde bereits gesendet (${dup}).` });
           continue;
         }
         const r: any = await runAsTenant(row.tenant_id, () => service.deliver(row.tenant_id, id, { viaPlatform: true, actorId }));
-        results.push({ leadId: id, ok: !!r.ok, skipped: r.skipped, message: r.message });
+        results.push({ leadId: id, tenantId: row.tenant_id, ok: !!r.ok, skipped: r.skipped, message: r.message });
       } catch (err: any) {
         results.push({ leadId: id, ok: false, message: err?.message || 'Fehler' });
       }
@@ -257,7 +266,13 @@ export class PlatformService {
           .catch(() => undefined);
       });
     }
-    return { updated, notFound: ids.length - owners.rows.length, decision: review.decision, label: d.label };
+    return {
+      updated,
+      notFound: ids.length - owners.rows.length,
+      decision: review.decision,
+      label: d.label,
+      items: owners.rows.map((r: any) => ({ leadId: r.id, tenantId: r.tenant_id })),
+    };
   }
 
   /** Was this customer (same phone or e-mail) already sent to the buyer by the platform? */
@@ -317,9 +332,12 @@ export class PlatformService {
         .map(cell)
         .join(';');
     });
+    const companies: Record<string, number> = {};
+    for (const r of rows) companies[r.tenant_id] = (companies[r.tenant_id] || 0) + 1;
     return {
       filename: `leads-aller-firmen-${new Date().toISOString().slice(0, 10)}.csv`,
       rows: rows.length,
+      companies,
       csv: '\ufeff' + [head.map(cell).join(';'), ...lines].join('\n'),
     };
   }
@@ -519,9 +537,16 @@ export class PlatformService {
   }
 
   /** Sets the password, activates the account and uses up the link. Returns the e-mail for login. */
-  async acceptInvite(token: string, password: string) {
+  async acceptInvite(
+    token: string,
+    password: string,
+    consent: { agb?: boolean; avv?: boolean; ip?: string | null; userAgent?: string | null } = {},
+  ) {
     const pwd = String(password || '');
     if (pwd.length < 10) throw new BadRequestException('Das Passwort muss mindestens 10 Zeichen lang sein.');
+    if (consent.agb !== true || consent.avv !== true) {
+      throw new BadRequestException('Bitte AGB und Auftragsverarbeitungsvertrag (AVV) akzeptieren.');
+    }
     return runAsSystem(async () => {
       const inv = await this.findInvite(token);
       if (!inv || inv.used_at || new Date(inv.expires_at) < new Date() || !inv.tenant_active) {
@@ -534,6 +559,17 @@ export class PlatformService {
         inv.user_id,
         hashPassword(pwd),
       ]);
+      // AGB + AVV in the current version, with time, IP address and browser
+      const versions = legalVersions();
+      for (const doc of ['AGB', 'AVV'] as const) {
+        await this.db.query(
+          `INSERT INTO legal_acceptances (tenant_id, user_id, user_email, document, version, client_ip, user_agent)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [inv.tenant_id, inv.user_id, inv.email, doc, versions[doc],
+            String(consent.ip || '').split(',')[0].trim().replace(/^::ffff:/, '').slice(0, 64) || null,
+            String(consent.userAgent || '').slice(0, 500) || null],
+        );
+      }
       return { email: inv.email };
     });
   }

@@ -75,8 +75,7 @@ export function LegalGate() {
           <FileSignature className="w-5 h-5 text-sky-600" /> Verträge annehmen
         </div>
         <p className="text-sm text-slate-600">
-          Für die Nutzung der Plattform muss Ihre Firma{tenant?.name ? ` (${tenant.name})` : ''} die aktuellen Verträge annehmen. Der
-          Plattformbetreiber kann Ihre Leads einsehen und bearbeiten; jeder Zugriff wird im Zugriffsprotokoll festgehalten.
+          Für die Nutzung der Plattform muss Ihre Firma{tenant?.name ? ` (${tenant.name})` : ''} die aktuellen Verträge annehmen.
         </p>
         <div className="space-y-2">
           {status.missing.map((d) => (
@@ -92,7 +91,6 @@ export function LegalGate() {
             </label>
           ))}
         </div>
-        <p className="text-[11px] text-slate-400">Zeitpunkt, Person, IP-Adresse und Browser werden gespeichert.</p>
         {error && <p className="text-sm text-rose-600">{error}</p>}
         <button
           onClick={accept}

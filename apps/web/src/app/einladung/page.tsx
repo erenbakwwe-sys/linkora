@@ -123,10 +123,9 @@ function InviteForm() {
                     <a href="/rechtliches/avv" target="_blank" rel="noopener" className="text-sky-300 underline">
                       Auftragsverarbeitungsvertrag (AVV, Art. 28 DSGVO)
                     </a>{' '}
-                    ab. Der Plattformbetreiber kann die Leads unserer Firma einsehen und bearbeiten.
+                    ab.
                   </span>
                 </label>
-                <p className="text-[11px] text-slate-500">Zeitpunkt, IP-Adresse und Browser der Zustimmung werden gespeichert.</p>
               </div>
               {error && <p className="text-sm text-rose-300">{error}</p>}
               <button

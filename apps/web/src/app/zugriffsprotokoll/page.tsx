@@ -42,7 +42,7 @@ export default function AccessLogPage() {
             <Eye className="w-5 h-5 text-sky-600" /> Zugriffsprotokoll
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Jeder Zugriff des Plattformbetreibers auf die Leads Ihrer Firma – wer, was und wann (letzte 200 Einträge).
+            Bearbeitungen Ihrer Leads durch die Plattform (letzte 200 Einträge).
           </p>
         </div>
         {error && <p className="text-sm text-rose-600">{error}</p>}

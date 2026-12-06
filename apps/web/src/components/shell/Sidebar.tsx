@@ -149,6 +149,7 @@ export const Sidebar: React.FC = () => {
           { id: 'users', labelKey: 'menu.items.users', icon: Users, iconColor: 'text-blue-500', href: '/users' },
           { id: 'company_management', labelKey: 'menu.items.company_management', icon: Building, iconColor: 'text-emerald-600', href: '/company-management' },
           { id: 'integrations', labelKey: 'menu.items.integrations', icon: Plug, iconColor: 'text-indigo-600', href: '/integrationen', adminOnly: true },
+          { id: 'phone_numbers', labelKey: 'menu.items.phone_numbers', icon: PhoneCall, iconColor: 'text-emerald-600', href: '/rufnummern', adminOnly: true },
           { id: 'hanse', labelKey: 'menu.items.hanse', icon: Droplets, iconColor: 'text-sky-600', href: '/hanse', hanseItem: true },
           { id: 'security', labelKey: 'menu.items.security', icon: KeyRound, iconColor: 'text-emerald-600', href: '/sicherheit' },
           { id: 'access_log', labelKey: 'menu.items.access_log', icon: Eye, iconColor: 'text-sky-600', href: '/zugriffsprotokoll', adminOnly: true, customerOnly: true },

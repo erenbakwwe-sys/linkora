@@ -3,14 +3,23 @@ import { DatabaseService, isDatabaseConfigured } from '../../common/services/dat
 import { isPlatformTenant } from '../../common/security/secrets.js';
 import { decryptJson, encryptJson, secretHint } from '../../common/security/secret-box.js';
 
-export type IntegrationProvider = 'vipcall' | 'leadnodes' | 'sip';
+export type IntegrationProvider = 'vipcall' | 'leadnodes' | 'sip' | 'telnyx';
 
 /** Which fields of a provider are secret (stored encrypted) and which are plain settings. */
 const FIELDS: Record<IntegrationProvider, { secrets: string[]; settings: string[] }> = {
   vipcall: { secrets: ['apiKey', 'webhookSecret'], settings: ['apiUrl'] },
   leadnodes: { secrets: ['token'], settings: ['apiUrl', 'leadTypes', 'dailyCaps'] },
   sip: { secrets: ['password'], settings: ['sipServer', 'sipPort', 'username', 'realm', 'callerId', 'transport'] },
+  // platform operator only: phone numbers sold to the companies
+  telnyx: { secrets: ['apiKey'], settings: ['connectionId', 'apiUrl'] },
 };
+
+export interface TelnyxCredentials {
+  source: 'own' | 'platform';
+  apiKey: string;
+  apiUrl: string;
+  connectionId: string | null;
+}
 
 export const PROVIDERS = Object.keys(FIELDS) as IntegrationProvider[];
 
@@ -178,10 +187,21 @@ export class TenantIntegrationsService {
     };
   }
 
+  /** Access to Telnyx (phone numbers): stored by the platform company, or from the environment. */
+  async telnyx(platformTenantId: string): Promise<TelnyxCredentials | null> {
+    const o = await this.own(platformTenantId, 'telnyx');
+    const apiUrl = String(o?.settings.apiUrl || process.env.TELNYX_API_URL || 'https://api.telnyx.com/v2').replace(/\/+$/, '');
+    const connectionId = o?.settings.connectionId || process.env.TELNYX_CONNECTION_ID || null;
+    if (o?.secrets.apiKey) return { source: 'own', apiKey: o.secrets.apiKey, apiUrl, connectionId };
+    if (process.env.TELNYX_API_KEY) return { source: 'platform', apiKey: process.env.TELNYX_API_KEY, apiUrl, connectionId };
+    return null;
+  }
+
   /** Overview for the settings page – never contains a secret, only hints. */
   async describe(tenantId: string) {
     const out: Record<string, any> = {};
     for (const provider of PROVIDERS) {
+      if (provider === 'telnyx' && !isPlatformTenant(tenantId)) continue;
       const o = await this.own(tenantId, provider);
       const hints: Record<string, string | null> = {};
       for (const f of FIELDS[provider].secrets) hints[f] = secretHint(o?.secrets?.[f]);
@@ -196,6 +216,7 @@ export class TenantIntegrationsService {
     out.vipcall.platformFallback = platform && !!process.env.VIPCALL_API_KEY;
     out.leadnodes.platformFallback = platform && !!envLeadnodes().token;
     out.sip.platformFallback = platform;
+    if (out.telnyx) out.telnyx.platformFallback = !!process.env.TELNYX_API_KEY;
     return out;
   }
 
@@ -205,6 +226,7 @@ export class TenantIntegrationsService {
    */
   async save(tenantId: string, provider: IntegrationProvider, input: Record<string, any>, userId?: string) {
     if (!PROVIDERS.includes(provider)) throw new BadRequestException('Unbekannte Integration.');
+    if (provider === 'telnyx' && !isPlatformTenant(tenantId)) throw new BadRequestException('Nur für den Plattformbetreiber.');
     if (!this.db || !isDatabaseConfigured()) throw new BadRequestException('Keine Datenbank konfiguriert.');
     const current = await this.own(tenantId, provider);
     const secrets: Record<string, string> = { ...(current?.secrets || {}) };
@@ -255,6 +277,11 @@ export class TenantIntegrationsService {
       if (!Object.keys(parseSlugNumberMap(settings.leadTypes)).length) {
         throw new BadRequestException('Mindestens ein Leadnodes-Lead-Typ (Projekt → ID) ist erforderlich.');
       }
+    }
+    if (provider === 'telnyx') {
+      if (!secrets.apiKey) throw new BadRequestException('Telnyx API-Key fehlt.');
+      if (!httpsUrl(settings.apiUrl ? `${settings.apiUrl}/` : '')) throw new BadRequestException('API-URL muss mit https:// beginnen.');
+      if (settings.connectionId && !/^[A-Za-z0-9_-]{4,64}$/.test(String(settings.connectionId))) throw new BadRequestException('Connection-ID ungültig.');
     }
     if (provider === 'sip') {
       if (!settings.sipServer || !/^[a-z0-9.-]+$/i.test(String(settings.sipServer))) throw new BadRequestException('SIP-Server fehlt oder ist ungültig.');

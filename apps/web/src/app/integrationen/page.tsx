@@ -5,7 +5,7 @@ import { AppShell } from '@/components/shell/AppShell';
 import { useAuth } from '@/context/AuthContext';
 import { KeyRound, Send, PhoneCall, ShieldCheck, Copy, Check, Trash2, AlertCircle, Plug } from 'lucide-react';
 
-type Provider = 'vipcall' | 'leadnodes' | 'sip';
+type Provider = 'vipcall' | 'leadnodes' | 'sip' | 'telnyx';
 interface ProviderState {
   configured: boolean;
   settings: Record<string, any>;
@@ -57,6 +57,7 @@ export default function IntegrationsPage() {
   const [check, setCheck] = useState<string>('');
   const [vip, setVip] = useState({ apiKey: '', webhookSecret: '', apiUrl: '' });
   const [ln, setLn] = useState({ token: '', leadTypes: '', dailyCaps: '', apiUrl: '' });
+  const [tx, setTx] = useState({ apiKey: '', connectionId: '', apiUrl: '' });
   const [sip, setSip] = useState({ sipServer: '', sipPort: '', username: '', password: '', realm: '', callerId: '', transport: '' });
 
   const load = async () => {
@@ -71,6 +72,7 @@ export default function IntegrationsPage() {
       dailyCaps: mapToText(d.leadnodes.settings.dailyCaps),
       apiUrl: d.leadnodes.settings.apiUrl || '',
     });
+    if (d.telnyx) setTx({ apiKey: '', connectionId: d.telnyx.settings.connectionId || '', apiUrl: d.telnyx.settings.apiUrl || '' });
     const s = d.sip.settings || {};
     setSip({
       sipServer: s.sipServer || '',
@@ -299,6 +301,37 @@ export default function IntegrationsPage() {
             </button>
           </div>
         </section>
+
+        {/* Telnyx – phone numbers sold to the companies (platform only) */}
+        {data?.telnyx && (
+          <section className={card}>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-600" /> Telnyx (Rufnummern-Shop)
+              </h2>
+              {status(data.telnyx)}
+            </div>
+            <p className="text-xs text-slate-500">
+              Mit diesem Zugang kaufen die Firmen unter „Rufnummern“ deutsche Nummern. Der API-Key wird verschlüsselt gespeichert und nie wieder angezeigt.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Field label="API-Key" value={tx.apiKey} onChange={(v) => setTx({ ...tx, apiKey: v })} secretHint={data.telnyx.secrets.apiKey ?? null} />
+              <Field label="Connection-ID (für Anrufe über die Nummern)" value={tx.connectionId} onChange={(v) => setTx({ ...tx, connectionId: v })} />
+            </div>
+            <div className="flex justify-between">
+              {data.telnyx.configured ? (
+                <button onClick={() => remove('telnyx', 'Telnyx-Zugang')} className="flex items-center gap-1 text-xs font-semibold text-rose-700 hover:underline">
+                  <Trash2 className="w-3.5 h-3.5" /> Löschen
+                </button>
+              ) : (
+                <span />
+              )}
+              <button disabled={saving === 'telnyx'} onClick={() => save('telnyx', tx)} className={btn}>
+                {saving === 'telnyx' ? 'Speichert…' : 'Speichern'}
+              </button>
+            </div>
+          </section>
+        )}
       </div>
     </AppShell>
   );

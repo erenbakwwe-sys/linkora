@@ -30,6 +30,7 @@ import { PartnerInboundModule } from './modules/partner-inbound/partner-inbound.
 import { IntegrationsModule } from './modules/integrations/integrations.module.js';
 import { HanseModule } from './modules/hanse/hanse.module.js';
 import { SecurityModule } from './modules/security/security.module.js';
+import { TelephonyModule } from './modules/telephony/telephony.module.js';
 
 import { UsersService } from './modules/users/users.service.js';
 import { UsersController } from './modules/users/users.controller.js';
@@ -60,6 +61,7 @@ import { BootstrapService } from './modules/system/bootstrap.service.js';
     IntegrationsModule,
     HanseModule,
     SecurityModule,
+    TelephonyModule,
   ],
   controllers: [
     AuthController,

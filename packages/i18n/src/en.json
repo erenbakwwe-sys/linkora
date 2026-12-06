@@ -86,7 +86,9 @@
       "vacation": "Vacation",
       "platform_customers": "Companies (Platform)",
       "integrations": "Integrations",
-      "platform_leads": "Leads of all companies"
+      "platform_leads": "Leads of all companies",
+      "security": "Security (2FA)",
+      "access_log": "Access log"
     }
   },
   "dashboard": {

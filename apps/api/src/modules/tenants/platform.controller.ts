@@ -1,4 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Param, Patch, Post, Query, Req } from '@nestjs/common';
+import { SecurityService } from '../security/security.service.js';
+import { requestInfo } from '../security/security.controller.js';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
 import { Public } from '../../common/guards/public.decorator.js';
@@ -12,7 +14,14 @@ export class PlatformController {
   constructor(
     private readonly platform: PlatformService,
     private readonly auth: AuthService,
+    @Optional() private readonly security?: SecurityService,
   ) {}
+
+  /** Every access to a company's data is written to its access log. */
+  private async track(user: any, req: any, tenantId: string | undefined, action: any, entityId: string | undefined, details: any = {}) {
+    if (!this.security || !tenantId || !entityId) return;
+    await this.security.recordPlatformAccess(user, tenantId, action, entityId, details, requestInfo(req));
+  }
 
   @Get('customers')
   @ApiOperation({ summary: 'Firmen, die Linkora für ihr eigenes Callcenter nutzen (nur Plattform-Admins)' })
@@ -44,7 +53,7 @@ export class PlatformController {
 
   @Get('leads')
   @ApiOperation({ summary: 'Leads aller Firmen auf der Plattform (nur Plattform-Admins, nur lesen)' })
-  leads(
+  async leads(
     @CurrentUser() user: any,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: string,
@@ -52,42 +61,64 @@ export class PlatformController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('review') review?: string,
+    @Req() req?: any,
   ) {
     assertPlatformAdmin(user);
-    return this.platform.listCustomerLeads({ tenantId, status, search, review, page: Number(page), limit: Number(limit) });
+    const res = await this.platform.listCustomerLeads({ tenantId, status, search, review, page: Number(page), limit: Number(limit) });
+    const perCompany: Record<string, number> = {};
+    for (const r of res.data as any[]) perCompany[r.tenant_id] = (perCompany[r.tenant_id] || 0) + 1;
+    for (const [t, count] of Object.entries(perCompany)) {
+      await this.track(user, req, t, 'PLATFORM_LIST_LEADS', t, { count, filter: { status, search, review } });
+    }
+    return res;
   }
 
   @Get('leads/export')
   @ApiOperation({ summary: 'Leads aller Firmen als CSV (Excel)' })
-  exportLeads(
+  async exportLeads(
     @CurrentUser() user: any,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Req() req?: any,
   ) {
     assertPlatformAdmin(user);
-    return this.platform.exportCustomerLeads({ tenantId, status, search });
+    const res = await this.platform.exportCustomerLeads({ tenantId, status, search });
+    for (const [t, count] of Object.entries(res.companies || {})) {
+      await this.track(user, req, t, 'PLATFORM_EXPORT_LEADS', t, { count, filter: { status, search } });
+    }
+    return res;
   }
 
   @Post('leads/review')
   @ApiOperation({ summary: 'Status von Firmen-Leads festlegen (Bestätigt, Verkauft, Storno, Rückfrage)' })
-  review(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; decision?: string; reason?: string }) {
+  async review(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; decision?: string; reason?: string }, @Req() req: any) {
     assertPlatformAdmin(user);
-    return this.platform.reviewLeads(body?.leadIds || [], String(body?.decision || ''), body?.reason, user);
+    const res = await this.platform.reviewLeads(body?.leadIds || [], String(body?.decision || ''), body?.reason, user);
+    for (const it of res.items || []) {
+      await this.track(user, req, it.tenantId, 'PLATFORM_REVIEW_LEAD', it.leadId, { decision: res.decision, reason: body?.reason || null });
+    }
+    return res;
   }
 
   @Post('leads/forward')
   @ApiOperation({ summary: 'Firmen-Leads mit dem Vertrag der Plattform an Aroundhome / Leadnodes senden' })
-  forward(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; target?: 'aroundhome' | 'leadnodes' }) {
+  async forward(@CurrentUser() user: any, @Body() body: { leadIds?: string[]; target?: 'aroundhome' | 'leadnodes' }, @Req() req: any) {
     assertPlatformAdmin(user);
-    return this.platform.forwardLeads(body?.leadIds || [], body?.target as any, user?.id);
+    const res = await this.platform.forwardLeads(body?.leadIds || [], body?.target as any, user?.id);
+    for (const r of res.results) {
+      if (r.ok && !r.skipped) await this.track(user, req, r.tenantId, 'PLATFORM_FORWARD_LEAD', r.leadId, { target: body?.target });
+    }
+    return res;
   }
 
   @Get('leads/:id')
   @ApiOperation({ summary: 'Lead-Akte eines Leads einer Firma (nur Plattform-Admins, nur lesen)' })
-  leadDetail(@CurrentUser() user: any, @Param('id') id: string) {
+  async leadDetail(@CurrentUser() user: any, @Param('id') id: string, @Req() req: any) {
     assertPlatformAdmin(user);
-    return this.platform.customerLeadDetail(id);
+    const res = await this.platform.customerLeadDetail(id);
+    await this.track(user, req, res.company?.id, 'PLATFORM_VIEW_LEAD', id);
+    return res;
   }
 
   @Public()
@@ -100,8 +131,12 @@ export class PlatformController {
   @Public()
   @Post('invite/accept')
   @ApiOperation({ summary: 'Einladung annehmen: Passwort setzen und anmelden (öffentlich)' })
-  async acceptInvite(@Body() body: { token?: string; password?: string }) {
-    const { email } = await this.platform.acceptInvite(String(body?.token || ''), String(body?.password || ''));
+  async acceptInvite(@Body() body: { token?: string; password?: string; acceptAgb?: boolean; acceptAvv?: boolean }, @Req() req: any) {
+    const { email } = await this.platform.acceptInvite(String(body?.token || ''), String(body?.password || ''), {
+      agb: body?.acceptAgb === true,
+      avv: body?.acceptAvv === true,
+      ...requestInfo(req),
+    });
     return runAsSystem(() => this.auth.login(email, String(body?.password || '')));
   }
 }

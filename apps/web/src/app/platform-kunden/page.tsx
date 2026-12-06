@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
+import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
 import { Network, PlusCircle, Copy, Check, RefreshCw, Link2, Power, AlertCircle } from 'lucide-react';
 
 interface Customer {
@@ -28,6 +29,8 @@ export default function PlatformCustomersPage() {
   const [saving, setSaving] = useState(false);
   const [invite, setInvite] = useState<{ company: string; email: string; url: string; expires: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [legal, setLegal] = useState<Record<string, { AGB: string | null; AVV: string | null }>>({});
+  const [accessLog, setAccessLog] = useState<{ id: string; company: string; label: string; lead: string | null; by: string | null; ip: string | null; at: string }[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -46,6 +49,14 @@ export default function PlatformCustomersPage() {
 
   useEffect(() => {
     load();
+    fetch('/api/platform/legal', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: any) => setLegal(d && typeof d === 'object' ? d : {}))
+      .catch(() => undefined);
+    fetch('/api/platform/access-log', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setAccessLog(Array.isArray(d) ? d.slice(0, 100) : []))
+      .catch(() => undefined);
   }, []);
 
   const showInvite = (company: string, email: string, path: string, expires: string) => {
@@ -125,6 +136,7 @@ export default function PlatformCustomersPage() {
   return (
     <AppShell>
       <div className="space-y-6">
+        <MfaRequiredNotice />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
@@ -232,6 +244,7 @@ export default function PlatformCustomersPage() {
                   <th className="py-3 px-4">Benutzer</th>
                   <th className="py-3 px-4">Leads</th>
                   <th className="py-3 px-4">Weiterleitung</th>
+                  <th className="py-3 px-4">AGB / AVV</th>
                   <th className="py-3 px-4">Seit</th>
                   <th className="py-3 px-4 text-right">Aktion</th>
                 </tr>
@@ -276,6 +289,13 @@ export default function PlatformCustomersPage() {
                         {c.directDeliveryAllowed ? 'Firma sendet selbst' : 'Über Calendra'}
                       </button>
                     </td>
+                    <td className="py-3 px-4 text-[11px] whitespace-nowrap">
+                      {(['AGB', 'AVV'] as const).map((d) => (
+                        <div key={d} className={legal[c.id]?.[d] ? 'text-emerald-700' : 'text-amber-700'}>
+                          {d}: {legal[c.id]?.[d] ? fmtDate(legal[c.id]?.[d]) : 'offen'}
+                        </div>
+                      ))}
+                    </td>
                     <td className="py-3 px-4 text-xs">{fmtDate(c.createdAt)}</td>
                     <td className="py-3 px-4">
                       <div className="flex justify-end gap-2">
@@ -301,8 +321,46 @@ export default function PlatformCustomersPage() {
                 ))}
                 {!loading && customers.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
+                    <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
                       Noch keine Firmen eingeladen.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b">
+            <h2 className="font-bold text-slate-900">Zugriffsprotokoll</h2>
+            <p className="text-xs text-slate-500">Wer hat wann Leads welcher Firma angesehen, exportiert, bewertet oder weitergeleitet. Die Firmen sehen ihre Einträge ebenfalls.</p>
+          </div>
+          <div className="overflow-x-auto max-h-96">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold border-b sticky top-0">
+                <tr>
+                  <th className="py-2 px-4">Zeitpunkt</th>
+                  <th className="py-2 px-4">Person</th>
+                  <th className="py-2 px-4">Firma</th>
+                  <th className="py-2 px-4">Aktion</th>
+                  <th className="py-2 px-4">Lead</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {accessLog.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-2 px-4 text-xs whitespace-nowrap">{new Date(a.at).toLocaleString('de-DE')}</td>
+                    <td className="py-2 px-4 text-xs">{a.by || '—'}</td>
+                    <td className="py-2 px-4">{a.company}</td>
+                    <td className="py-2 px-4">{a.label}</td>
+                    <td className="py-2 px-4">{a.lead || '—'}</td>
+                  </tr>
+                ))}
+                {accessLog.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-sm text-slate-500">
+                      Noch keine Zugriffe protokolliert.
                     </td>
                   </tr>
                 )}

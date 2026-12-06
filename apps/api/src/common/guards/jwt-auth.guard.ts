@@ -17,6 +17,8 @@ export interface JwtPayload {
   role: string;
   mode: 'MANAGER' | 'AGENT';
   type?: string;
+  /** signed in with the second factor (authenticator code) */
+  mfa?: boolean;
 }
 
 @Injectable()
@@ -71,8 +73,8 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Token is invalid or expired');
     }
 
-    // Refresh tokens must never be usable as access tokens
-    if (payload.type === 'refresh' || !payload.tenantId) {
+    // Refresh tokens and half-finished 2FA sign-ins must never be usable as access tokens
+    if (payload.type === 'refresh' || payload.type === 'mfa' || !payload.tenantId) {
       throw new UnauthorizedException('Token is invalid or expired');
     }
 

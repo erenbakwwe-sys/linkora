@@ -26,7 +26,7 @@ export class DashboardController {
     const own = await this.dashboardService.getNotifications(req.user.tenantId, since);
     // Platform administrators are also told about new leads of the companies on the platform
     const u = req.user || {};
-    if (!isPlatformTenant(u.tenantId) || !['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(u.role))) return own;
+    if (!isPlatformTenant(u.tenantId) || !['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(u.role)) || !u.mfa) return own;
     const firms = await this.dashboardService.getCustomerLeadNotifications(since);
     const items = [...own.items, ...firms.items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 30);
     return { unread: Math.min(own.unread + firms.unread, 100), items };

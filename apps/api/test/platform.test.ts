@@ -26,7 +26,9 @@ describe('Platform administration', () => {
   const platform = '11111111-1111-1111-1111-111111111111';
 
   it('only lets administrators of the platform company manage companies', () => {
-    expect(() => assertPlatformAdmin({ tenantId: platform, role: 'COMPANY_ADMIN' })).not.toThrow();
+    expect(() => assertPlatformAdmin({ tenantId: platform, role: 'COMPANY_ADMIN', mfa: true })).not.toThrow();
+    // other companies' data only with the two-factor sign-in
+    expect(() => assertPlatformAdmin({ tenantId: platform, role: 'COMPANY_ADMIN' })).toThrow();
     expect(() => assertPlatformAdmin({ tenantId: platform, role: 'AGENT' })).toThrow();
     expect(() => assertPlatformAdmin({ tenantId: 'andere-firma', role: 'COMPANY_ADMIN' })).toThrow();
     expect(() => assertPlatformAdmin({ tenantId: 'andere-firma', role: 'SUPER_ADMIN' })).toThrow();
@@ -81,17 +83,22 @@ describe('Invitations', () => {
 
   it('sets a hashed password, activates the account and uses up the link', async () => {
     const calls: any[] = [];
-    const res = await service(invite(), calls).acceptInvite(token, 'Sicheres-Passwort-1');
+    await expect(service(invite()).acceptInvite(token, 'Sicheres-Passwort-1')).rejects.toThrow('AGB');
+    const res = await service(invite(), calls).acceptInvite(token, 'Sicheres-Passwort-1', { agb: true, avv: true, ip: '203.0.113.7', userAgent: 'Test' });
     expect(res).toEqual({ email: 'chefin@firma.example' });
     const userUpdate = calls.find((c) => c.sql.startsWith('UPDATE users SET password_hash'));
     expect(userUpdate.params[0]).toBe('u-1');
     expect(verifyPassword('Sicheres-Passwort-1', userUpdate.params[1])).toBe(true);
     expect(userUpdate.sql).toContain('is_active = true');
+    // AGB and AVV recorded with version, IP and browser
+    const legal = calls.filter((c) => c.sql.includes('INSERT INTO legal_acceptances'));
+    expect(legal.map((c) => c.params[3])).toEqual(['AGB', 'AVV']);
+    expect(legal[0].params.slice(5)).toEqual(['203.0.113.7', 'Test']);
   });
 
   it('refuses short passwords and links that were already used', async () => {
     await expect(service(invite()).acceptInvite(token, 'kurz')).rejects.toThrow('mindestens 10');
-    await expect(service(invite({ used_at: new Date().toISOString() })).acceptInvite(token, 'Sicheres-Passwort-1')).rejects.toThrow();
+    await expect(service(invite({ used_at: new Date().toISOString() })).acceptInvite(token, 'Sicheres-Passwort-1', { agb: true, avv: true })).rejects.toThrow();
   });
 });
 

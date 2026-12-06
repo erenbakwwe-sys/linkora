@@ -86,7 +86,9 @@
       "vacation": "İzinler",
       "platform_customers": "Firmalar (Platform)",
       "integrations": "Entegrasyonlar",
-      "platform_leads": "Tüm firmaların leadleri"
+      "platform_leads": "Tüm firmaların leadleri",
+      "security": "Güvenlik (2FA)",
+      "access_log": "Erişim kaydı"
     }
   },
   "dashboard": {

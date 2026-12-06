@@ -4,6 +4,8 @@ import { DatabaseService, isDatabaseConfigured } from '../../common/services/dat
 import { AuditService } from '../audit/audit.service.js';
 import { UsersService } from '../users/users.service.js';
 import { hashPassword, needsRehash, verifyPassword } from '../../common/security/password.js';
+import { hashRecoveryCode, verifyTotp } from '../../common/security/totp.js';
+import { decryptJson } from '../../common/security/secret-box.js';
 import { getJwtRefreshSecret, getJwtSecret, safeEqual, getPlatformTenantId } from '../../common/security/secrets.js';
 
 export interface AuthTokens {
@@ -21,6 +23,8 @@ export interface AuthTokens {
     tenantId: string;
     callerIdNumber?: string | null;
     team?: string;
+    mfa?: boolean;
+    totpEnabled?: boolean;
   };
   tenant: {
     id: string;
@@ -171,12 +175,80 @@ export class AuthService {
       };
     }
 
+    // Two-factor sign-in: the password alone only yields a short-lived token for the second step
+    if (isFromDb && user?.totp_enabled) {
+      const mfaToken = await this.jwtService.signAsync(
+        { sub: user.id, tenantId: user.tenant_id, type: 'mfa' },
+        { expiresIn: 300, secret: getJwtRefreshSecret() } as any,
+      );
+      return { mfaRequired: true, mfaToken } as any;
+    }
+
+    return this.completeLogin(user, false);
+  }
+
+  /** Second step of the sign-in: authenticator code or one of the recovery codes. */
+  async verifyMfa(mfaToken: string, code: string): Promise<AuthTokens> {
+    let decoded: any;
+    try {
+      decoded = await this.jwtService.verifyAsync(mfaToken, { secret: getJwtRefreshSecret() });
+    } catch {
+      throw new UnauthorizedException('Die Anmeldung ist abgelaufen. Bitte erneut mit Passwort anmelden.');
+    }
+    if (decoded?.type !== 'mfa' || !decoded?.sub) throw new UnauthorizedException('Ungültige Anmeldung');
+    const res = await this.db.query(
+      `SELECT u.*, r.slug as role_slug, t.name as tenant_name, t.slug as tenant_slug,
+              t.branding, t.low_balance_threshold_eur, w.balance as wallet_balance
+         FROM users u
+         JOIN tenants t ON u.tenant_id = t.id
+         LEFT JOIN user_roles ur ON u.id = ur.user_id AND ur.tenant_id = u.tenant_id
+         LEFT JOIN roles r ON ur.role_id = r.id
+         LEFT JOIN wallets w ON t.id = w.tenant_id
+        WHERE u.id = $1 AND u.is_active = true AND t.is_active = true
+        LIMIT 1`,
+      [decoded.sub],
+    );
+    const user = res.rows[0];
+    if (!user?.totp_enabled) throw new UnauthorizedException('Ungültige Anmeldung');
+    const secret = decryptJson<{ secret: string }>(user.totp_secret_enc)?.secret || '';
+    const clean = String(code || '').trim();
+    let ok = verifyTotp(secret, clean);
+    if (!ok && /^[0-9a-f]{5}-[0-9a-f]{5}$/i.test(clean)) {
+      // recovery code: valid once
+      const hashes: string[] = Array.isArray(user.totp_recovery) ? user.totp_recovery : [];
+      const h = hashRecoveryCode(clean);
+      if (hashes.includes(h)) {
+        ok = true;
+        await this.db.query(`UPDATE users SET totp_recovery = $2::jsonb WHERE id = $1`, [
+          user.id,
+          JSON.stringify(hashes.filter((x) => x !== h)),
+        ]);
+      }
+    }
+    if (!ok) {
+      try {
+        await this.auditService.log({
+          tenantId: user.tenant_id,
+          actorId: user.id,
+          actorType: 'USER',
+          action: 'AUTH_MFA_FAILED',
+          entityTable: 'users',
+          entityId: user.id,
+        });
+      } catch {}
+      throw new UnauthorizedException('Der Code ist falsch oder abgelaufen.');
+    }
+    return this.completeLogin(user, true);
+  }
+
+  private async completeLogin(user: any, mfa: boolean): Promise<AuthTokens> {
     const payload = {
       sub: user.id,
       email: user.email,
       tenantId: user.tenant_id,
       role: user.role_slug || 'AGENT',
       mode: user.default_mode || 'AGENT',
+      ...(mfa ? { mfa: true } : {}),
     };
 
     const accessToken = await this.jwtService.signAsync(payload, {
@@ -184,7 +256,7 @@ export class AuthService {
     } as any);
 
     const refreshToken = await this.jwtService.signAsync(
-      { sub: user.id, tenantId: user.tenant_id, type: 'refresh' },
+      { sub: user.id, tenantId: user.tenant_id, type: 'refresh', ...(mfa ? { mfa: true } : {}) },
       { expiresIn: 604800, secret: getJwtRefreshSecret() } as any
     );
 
@@ -196,6 +268,7 @@ export class AuthService {
         action: 'AUTH_LOGIN_SUCCESS',
         entityTable: 'users',
         entityId: user.id,
+        diff: { mfa },
       });
     } catch {}
 
@@ -217,6 +290,8 @@ export class AuthService {
         tenantId: user.tenant_id,
         callerIdNumber: user.caller_id_number || null,
         team: user.team || (user.default_mode === 'MANAGER' ? '—' : 'MD-Team'),
+        mfa,
+        totpEnabled: !!user.totp_enabled,
       },
       tenant: {
         id: user.tenant_id,
@@ -284,6 +359,8 @@ export class AuthService {
         tenantId: decoded.tenantId || user.tenant_id,
         role: user.role_slug || 'AGENT',
         mode: user.default_mode || 'AGENT',
+        // the second factor stays valid for the lifetime of the refresh token (7 days)
+        ...(decoded.mfa && user.totp_enabled ? { mfa: true } : {}),
       };
 
       const accessToken = await this.jwtService.signAsync(payload, {
@@ -301,6 +378,7 @@ export class AuthService {
     mode: 'MANAGER' | 'AGENT',
     currentRole?: string,
     currentTenantId?: string,
+    mfa = false,
   ): Promise<{ mode: 'MANAGER' | 'AGENT'; accessToken: string }> {
     if (mode === 'MANAGER' && (!currentRole || currentRole === 'AGENT')) {
       throw new ForbiddenException('Agents cannot switch to manager mode');
@@ -325,6 +403,7 @@ export class AuthService {
       tenantId: currentTenantId || user.tenant_id,
       role: user.role_slug || currentRole || 'AGENT',
       mode,
+      ...(mfa && user.totp_enabled ? { mfa: true } : {}),
     };
 
     const accessToken = await this.jwtService.signAsync(payload, {
@@ -339,6 +418,7 @@ export class AuthService {
     currentTenantId: string,
     targetTenantId: string,
     currentRole: string = 'AGENT',
+    mfa = false,
   ): Promise<AuthTokens> {
     if (currentRole === 'AGENT') {
       throw new ForbiddenException('Agents cannot switch tenants');
@@ -380,11 +460,12 @@ export class AuthService {
       tenantId: targetTenantId,
       role: currentRole,
       mode: user.default_mode || 'MANAGER',
+      ...(mfa && user.totp_enabled ? { mfa: true } : {}),
     };
 
     const accessToken = await this.jwtService.signAsync(payload, { expiresIn: 900, secret: getJwtSecret() } as any);
     const refreshToken = await this.jwtService.signAsync(
-      { sub: user.id, tenantId: targetTenantId, type: 'refresh' },
+      { sub: user.id, tenantId: targetTenantId, type: 'refresh', ...(mfa && user.totp_enabled ? { mfa: true } : {}) },
       { expiresIn: 604800, secret: getJwtRefreshSecret() } as any,
     );
 
@@ -403,6 +484,8 @@ export class AuthService {
         mode: user.default_mode || 'MANAGER',
         language: user.language || 'de',
         tenantId: targetTenantId,
+        mfa: !!(mfa && user.totp_enabled),
+        totpEnabled: !!user.totp_enabled,
       },
       tenant: {
         id: targetTenant.id,

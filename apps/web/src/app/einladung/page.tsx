@@ -16,6 +16,8 @@ function InviteForm() {
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [acceptAgb, setAcceptAgb] = useState(false);
+  const [acceptAvv, setAcceptAvv] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -35,13 +37,14 @@ function InviteForm() {
     setError('');
     if (password.length < 10) return setError('Das Passwort muss mindestens 10 Zeichen lang sein.');
     if (password !== repeat) return setError('Die Passwörter stimmen nicht überein.');
+    if (!acceptAgb || !acceptAvv) return setError('Bitte AGB und Auftragsverarbeitungsvertrag (AVV) akzeptieren.');
     if (!info || !info.valid) return;
     setSaving(true);
     try {
       const res = await fetch('/api/platform/invite/accept', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({ token, password, acceptAgb, acceptAvv }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
@@ -102,10 +105,32 @@ function InviteForm() {
                   className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                 />
               </label>
+              <div className="space-y-2 rounded-2xl bg-slate-900/50 border border-slate-700 px-4 py-3 text-xs text-slate-300">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" checked={acceptAgb} onChange={(e) => setAcceptAgb(e.target.checked)} className="mt-0.5" />
+                  <span>
+                    Ich akzeptiere im Namen von <b>{info.tenantName}</b> die{' '}
+                    <a href="/rechtliches/agb" target="_blank" rel="noopener" className="text-sky-300 underline">
+                      Allgemeinen Geschäftsbedingungen (AGB)
+                    </a>
+                    .
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" checked={acceptAvv} onChange={(e) => setAcceptAvv(e.target.checked)} className="mt-0.5" />
+                  <span>
+                    Ich schließe im Namen von <b>{info.tenantName}</b> den{' '}
+                    <a href="/rechtliches/avv" target="_blank" rel="noopener" className="text-sky-300 underline">
+                      Auftragsverarbeitungsvertrag (AVV, Art. 28 DSGVO)
+                    </a>{' '}
+                    ab.
+                  </span>
+                </label>
+              </div>
               {error && <p className="text-sm text-rose-300">{error}</p>}
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !acceptAgb || !acceptAvv}
                 className="w-full flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-2.5 text-sm font-bold text-white"
               >
                 <Lock className="w-4 h-4" /> {saving ? 'Wird gespeichert…' : 'Passwort festlegen & anmelden'}

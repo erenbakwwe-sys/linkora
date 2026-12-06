@@ -20,7 +20,7 @@ export const RLS_TENANT_TABLES = [
   'agent_status_log', 'callbacks', 'dnc_entries', 'outbox_events',
   'webhook_endpoints', 'webhook_deliveries', 'shifts', 'time_entries',
   'leave_requests', 'bonus_rules', 'bonus_awards', 'announcements',
-  'chat_channels', 'chat_messages', 'topup_requests', 'user_invites',
+  'chat_channels', 'chat_messages', 'topup_requests', 'user_invites', 'legal_acceptances',
 ];
 
 export const RLS_POLICY_SQL = `
@@ -247,4 +247,33 @@ BEGIN
     PERFORM set_config('app.bypass_rls', '', true);
 END;
 $hanse$;
+
+-- Two-factor sign-in (TOTP). The secret is encrypted by the API; recovery codes are stored as SHA-256.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_recovery JSONB;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled_at TIMESTAMPTZ;
+
+-- Acceptance of the platform terms (AGB) and the data processing agreement (AVV, Art. 28 DSGVO)
+CREATE TABLE IF NOT EXISTS legal_acceptances (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    user_email VARCHAR(255),
+    document VARCHAR(20) NOT NULL,
+    version VARCHAR(40) NOT NULL,
+    accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    client_ip VARCHAR(64),
+    user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_legal_acceptances_tenant ON legal_acceptances(tenant_id, document, version);
+ALTER TABLE legal_acceptances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE legal_acceptances FORCE ROW LEVEL SECURITY;
+DO $la$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'legal_acceptances' AND policyname = 'legal_acceptances_tenant_isolation') THEN
+        CREATE POLICY legal_acceptances_tenant_isolation ON legal_acceptances FOR ALL USING (app.is_accessible_tenant(tenant_id));
+    END IF;
+END;
+$la$;
 `;

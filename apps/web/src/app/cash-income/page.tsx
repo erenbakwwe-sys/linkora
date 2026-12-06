@@ -37,6 +37,22 @@ export default function CashIncomePage() {
     URL.revokeObjectURL(url);
   };
 
+  // Hanse Wasserfilter commissions of a company on the platform
+  const [hanse, setHanse] = useState<{ items: any[]; open: number; paid: number; count: number } | null>(null);
+  const [hansePlatform, setHansePlatform] = useState(true);
+  useEffect(() => {
+    fetch('/api/hanse/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || d.platform) return;
+        setHansePlatform(false);
+        fetch('/api/hanse/commissions')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((c) => c && setHanse(c));
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetch('/api/finances/kasa')
       .then((res) => res.json())
@@ -135,6 +151,58 @@ export default function CashIncomePage() {
           Bestätigte und bezahlte Vergütungen (Aroundhome über VIP Call und Lead-Verkäufe), geteilt durch die Anzahl der Verkäufe.
         </p>
       </div>
+
+      {!hansePlatform && hanse && (
+        <div className="bg-white rounded-xl border border-sky-200 shadow-sm overflow-hidden">
+          <div className="p-4 border-b bg-sky-50/60 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900">Provisionen Hanse Wasserfilter (von Calendra)</h2>
+            <div className="flex gap-4 text-xs">
+              <span>
+                Offen: <strong className="text-amber-700">{eur(hanse.open)} €</strong>
+              </span>
+              <span>
+                Ausgezahlt: <strong className="text-emerald-700">{eur(hanse.paid)} €</strong>
+              </span>
+            </div>
+          </div>
+          {hanse.items.length === 0 ? (
+            <p className="p-4 text-sm text-slate-500">
+              Noch keine bestätigten Verkäufe. Je verkauftem Wasserfilter: 150 € bei Übergabe an Calendra, 200 € wenn Sie selbst nachtelefonieren.
+            </p>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[11px] font-semibold border-b">
+                <tr>
+                  <th className="py-2.5 px-4">Kunde</th>
+                  <th className="py-2.5 px-4">Art</th>
+                  <th className="py-2.5 px-4">Gebucht</th>
+                  <th className="py-2.5 px-4 text-right">Provision</th>
+                  <th className="py-2.5 px-4">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {hanse.items.map((i: any) => (
+                  <tr key={i.leadId}>
+                    <td className="py-2.5 px-4 font-semibold">{i.name}</td>
+                    <td className="py-2.5 px-4 text-xs">{i.mode === 'HANDOVER' ? 'An Calendra übergeben' : 'Selbst nachtelefoniert'}</td>
+                    <td className="py-2.5 px-4 text-xs">{i.bookedAt ? new Date(i.bookedAt).toLocaleDateString('de-DE') : '—'}</td>
+                    <td className="py-2.5 px-4 text-right font-mono font-bold">{eur(i.amount)} €</td>
+                    <td className="py-2.5 px-4 text-xs">
+                      {i.status === 'AUSGEZAHLT' ? (
+                        <span className="rounded px-2 py-0.5 bg-emerald-100 text-emerald-800 font-semibold">
+                          Ausgezahlt {i.paidAt ? new Date(i.paidAt).toLocaleDateString('de-DE') : ''}
+                        </span>
+                      ) : (
+                        <span className="rounded px-2 py-0.5 bg-amber-100 text-amber-800 font-semibold">Offen</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {/* Income Entries Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">

@@ -27,6 +27,8 @@ interface CompanyLead {
   platform_leadnodes: any;
   duplicates: number;
   platform_review: { decision: string; label: string; reason?: string | null; at: string; by?: string | null } | null;
+  hanse: any;
+  project_slug?: string | null;
 }
 interface Company {
   id: string;
@@ -81,6 +83,24 @@ export default function PlatformLeadsPage() {
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [hanseRows, setHanseRows] = useState<any[]>([]);
+  const loadHanse = () =>
+    fetch('/api/hanse/platform/commissions', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setHanseRows(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  useEffect(() => {
+    loadHanse();
+  }, []);
+  const payout = async (c: any) => {
+    if (!window.confirm(`${c.open_count} offene Provision(en) von „${c.name}“ über ${eur(c.open_eur)} € als ausgezahlt markieren?`)) return;
+    const res = await fetch(`/api/hanse/platform/commissions/${c.id}/payout`, { method: 'POST' });
+    if (!res.ok) {
+      const d = await res.json().catch(() => null);
+      setError(d?.message || `HTTP ${res.status}`);
+    }
+    await loadHanse();
+  };
   const [forwarding, setForwarding] = useState<string>('');
   const [forwardResult, setForwardResult] = useState<any>(null);
 
@@ -138,6 +158,7 @@ export default function PlatformLeadsPage() {
     setError('');
     setSelected(new Set());
     await load();
+    loadHanse();
     if (detail?.lead?.id && ids.includes(detail.lead.id)) open(detail.lead.id);
   };
 
@@ -360,6 +381,44 @@ export default function PlatformLeadsPage() {
           </div>
         )}
 
+        {hanseRows.some((c) => c.handed_over || c.self_calling || c.open_eur || c.paid_eur) && (
+          <div className="bg-white rounded-xl border border-sky-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b bg-sky-50/60 text-sm font-bold text-slate-900">Hanse Wasserfilter – Provisionen an Firmen</div>
+            <table className="w-full text-left text-sm">
+              <thead className="text-slate-500 uppercase text-[11px] font-semibold border-b">
+                <tr>
+                  <th className="py-2.5 px-4">Firma</th>
+                  <th className="py-2.5 px-4 text-right">An uns übergeben</th>
+                  <th className="py-2.5 px-4 text-right">Ruft selbst</th>
+                  <th className="py-2.5 px-4 text-right">Offen</th>
+                  <th className="py-2.5 px-4 text-right">Ausgezahlt</th>
+                  <th className="py-2.5 px-4 text-right"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {hanseRows.map((c) => (
+                  <tr key={c.id}>
+                    <td className="py-2.5 px-4 font-semibold">{c.name}</td>
+                    <td className="py-2.5 px-4 text-right">{c.handed_over}</td>
+                    <td className="py-2.5 px-4 text-right">{c.self_calling}</td>
+                    <td className="py-2.5 px-4 text-right font-semibold text-amber-700">
+                      {eur(c.open_eur)} € <span className="text-xs text-slate-400">({c.open_count})</span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right text-emerald-700">{eur(c.paid_eur)} €</td>
+                    <td className="py-2.5 px-4 text-right">
+                      {c.open_count > 0 && (
+                        <button onClick={() => payout(c)} className="px-2.5 py-1 rounded-md border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-50">
+                          Als ausgezahlt markieren
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500">{selected.size} ausgewählt</span>
           <DecisionButtons ids={Array.from(selected)} />
@@ -453,7 +512,16 @@ export default function PlatformLeadsPage() {
                       </div>
                       <div className="text-xs text-slate-500">{r.email || '—'}</div>
                     </td>
-                    <td className="py-3 px-4 text-xs">{r.project_name || '—'}</td>
+                    <td className="py-3 px-4 text-xs">
+                      {r.project_name || '—'}
+                      {r.hanse?.mode && (
+                        <div className="mt-1 text-[10px] font-bold text-sky-800">
+                          {r.hanse.mode === 'HANDOVER' ? 'An uns übergeben' : 'Firma ruft selbst'}
+                          {r.hanse.saleReported && !r.hanse.commission ? ' · Verkauf gemeldet' : ''}
+                          {r.hanse.commission ? ` · Provision ${eur(r.hanse.commission.amount)} €` : ''}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 font-mono text-xs">{r.phone_e164}</td>
                     <td className="py-3 px-4 text-xs">{[r.postal_code, r.city].filter(Boolean).join(' ') || '—'}</td>
                     <td className="py-3 px-4 text-xs">

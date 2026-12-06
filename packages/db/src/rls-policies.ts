@@ -210,4 +210,41 @@ $ti$;
 -- Companies on the platform hand their leads to the platform operator, who forwards them and
 -- decides their status. Set to true to let a company send to buyers and manage status itself.
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS direct_delivery_allowed BOOLEAN NOT NULL DEFAULT false;
+
+-- Hanse Wasserfilter: the platform operator's own product. Companies hand leads over (we call:
+-- free water analysis, follow-up 2-3 days later) or call themselves; commission per sale.
+DO $hanse$
+DECLARE
+    platform UUID;
+BEGIN
+    PERFORM set_config('app.bypass_rls', 'on', true);
+    SELECT id INTO platform FROM tenants WHERE id = '11111111-1111-1111-1111-111111111111';
+    IF platform IS NOT NULL THEN
+        INSERT INTO projects (id, tenant_id, name, slug, description, icon, is_template)
+        VALUES ('cccccccc-0000-0000-0000-000000000007', platform, 'Hanse Wasserfilter', 'hansewasserfilter',
+                'Kostenlose Wasseranalyse und Wasserfilter (eigenes Produkt)', 'Droplets', true)
+        ON CONFLICT (id) DO NOTHING;
+        INSERT INTO questionnaires (id, project_id, tenant_id, name)
+        VALUES ('dddddddd-0000-0000-0000-000000000007', 'cccccccc-0000-0000-0000-000000000007', platform, 'Standardfragebogen Hanse Wasserfilter')
+        ON CONFLICT (id) DO NOTHING;
+        INSERT INTO questionnaire_versions (id, questionnaire_id, version, status)
+        VALUES ('eeeeeeee-0000-0000-0000-000000000007', 'dddddddd-0000-0000-0000-000000000007', 1, 'PUBLISHED')
+        ON CONFLICT DO NOTHING;
+        -- call outcomes for every company that has none for this product yet
+        INSERT INTO wrapup_codes (tenant_id, project_id, code, label, category, counts_as_conversion)
+        SELECT t.id, 'cccccccc-0000-0000-0000-000000000007', c.code, c.label, c.category, c.conv
+          FROM tenants t
+         CROSS JOIN (VALUES
+             ('ANALYSE_VEREINBART', 'Wasseranalyse vereinbart', 'POSITIVE', false),
+             ('ANALYSE_DURCHGEFUEHRT', 'Wasseranalyse durchgeführt', 'POSITIVE', false),
+             ('VERKAUF', 'Wasserfilter verkauft', 'POSITIVE', true),
+             ('RUECKRUF_GEWUENSCHT', 'Rückruf gewünscht', 'RETRY', false),
+             ('NICHT_ERREICHT', 'Nicht erreicht / Mailbox', 'RETRY', false),
+             ('KEIN_INTERESSE', 'Kein Interesse', 'NEGATIVE', false)
+         ) AS c(code, label, category, conv)
+         WHERE NOT EXISTS (SELECT 1 FROM wrapup_codes w WHERE w.tenant_id = t.id AND w.project_id = 'cccccccc-0000-0000-0000-000000000007');
+    END IF;
+    PERFORM set_config('app.bypass_rls', '', true);
+END;
+$hanse$;
 `;

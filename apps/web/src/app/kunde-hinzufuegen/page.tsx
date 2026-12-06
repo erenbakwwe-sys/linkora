@@ -192,6 +192,21 @@ export default function KundeHinzufuegenPage() {
   const [emScooterRange, setEmScooterRange] = useState('');
   const [emTimeFrame, setEmTimeFrame] = useState('');
 
+  // Hanse Wasserfilter (own product: free water analysis, filter offer 2–3 days later)
+  const [hwQuelle, setHwQuelle] = useState('');
+  const [hwPersonen, setHwPersonen] = useState('');
+  const [hwEigentum, setHwEigentum] = useState('');
+  const [hwProbleme, setHwProbleme] = useState('');
+  const [hwTermin, setHwTermin] = useState('');
+  const [hwMode, setHwMode] = useState<'HANDOVER' | 'SELF'>('HANDOVER');
+  const [hanseSettings, setHanseSettings] = useState<{ platform: boolean; commission: { SELF: number; HANDOVER: number } } | null>(null);
+  useEffect(() => {
+    fetch('/api/hanse/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setHanseSettings(d))
+      .catch(() => {});
+  }, []);
+
   // Additional Projects Checkboxes (je Projekt ein eigener Lead)
   const [alsoWp, setAlsoWp] = useState(false);
   const [alsoTreppenlift, setAlsoTreppenlift] = useState(false);
@@ -422,6 +437,12 @@ export default function KundeHinzufuegenPage() {
         answers['badBudget'] = badBudget;
         answers['badTimeFrame'] = badTimeFrame;
         answers['badIsOwner'] = badIsOwner;
+      } else if (selectedProject === 'Hanse Wasserfilter') {
+        answers['hwQuelle'] = hwQuelle;
+        answers['hwPersonen'] = hwPersonen;
+        answers['hwEigentum'] = hwEigentum;
+        answers['hwProbleme'] = hwProbleme;
+        answers['hwTermin'] = hwTermin ? new Date(hwTermin).toLocaleString('de-DE') : '';
       } else if (selectedProject === 'Elektromobil / Elektrorollstuhl' || selectedProject === 'Elektromobil') {
         answers['emModelType'] = emModelType;
         answers['emUsageArea'] = emUsageArea;
@@ -498,6 +519,11 @@ export default function KundeHinzufuegenPage() {
         emScooterSpeed: 'Wie hoch soll die maximale Geschwindigkeit beim Elektromobil sein?',
         emScooterRange: 'Welche Reichweite soll das Elektromobil haben?',
         emTimeFrame: 'Wann wird das Elektromobil / der Elektrorollstuhl benötigt?',
+        hwQuelle: 'Woher kommt das Wasser?',
+        hwPersonen: 'Personen im Haushalt',
+        hwEigentum: 'Eigentum oder Miete?',
+        hwProbleme: 'Was stört am Wasser?',
+        hwTermin: 'Wunschtermin kostenlose Wasseranalyse',
       };
 
       const formattedAnswers: Array<{ question_code: string; question_label: string; value_raw: string }> = [];
@@ -544,6 +570,7 @@ export default function KundeHinzufuegenPage() {
         Badsanierung: 'cccccccc-0000-0000-0000-000000000004',
         'Elektromobil / Elektrorollstuhl': 'cccccccc-0000-0000-0000-000000000005',
         Elektromobil: 'cccccccc-0000-0000-0000-000000000005',
+        'Hanse Wasserfilter': 'cccccccc-0000-0000-0000-000000000007',
       };
 
       const projectIconMap: Record<string, string> = {
@@ -609,6 +636,19 @@ export default function KundeHinzufuegenPage() {
           return;
         }
         createdLeadId = primaryBody.leadId || null;
+
+        // Hanse Wasserfilter: hand the lead over to Calendra or keep calling it ourselves
+        if (selectedProject === 'Hanse Wasserfilter' && createdLeadId && hanseSettings && !hanseSettings.platform) {
+          const modeRes = await fetch(`/api/hanse/leads/${createdLeadId}/mode`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: hwMode }),
+          });
+          if (!modeRes.ok) {
+            const m = await modeRes.json().catch(() => null);
+            showToast(`⚠️ Kunde gespeichert, aber: ${m?.message || 'Übergabe an Calendra fehlgeschlagen'}`);
+          }
+        }
 
         // Also post each additional checked project as a separate lead
         for (const extraProj of additionalProjects) {
@@ -727,6 +767,7 @@ export default function KundeHinzufuegenPage() {
                       <option value="WP">WP (Wärmepumpe)</option>
                       <option value="Badsanierung">Badsanierung</option>
                       <option value="Elektromobil / Elektrorollstuhl">Elektromobil / Elektrorollstuhl</option>
+                      <option value="Hanse Wasserfilter">Hanse Wasserfilter (kostenlose Wasseranalyse)</option>
                     </select>
                     <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-3 pointer-events-none" />
                   </div>
@@ -1873,6 +1914,75 @@ export default function KundeHinzufuegenPage() {
                     )}
 
                     {/* PROJECT QUESTIONNAIRE 5: ELEKTROMOBIL / ELEKTROROLLSTUHL */}
+                    {selectedProject === 'Hanse Wasserfilter' && (
+                      <div className="space-y-4 pt-4 border-t border-slate-200">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-xs font-extrabold">Hanse Wasserfilter</span>
+                          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">Kostenlose Wasseranalyse</h2>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs font-semibold text-slate-700 space-y-1">
+                            <span>Woher kommt das Wasser?</span>
+                            <select value={hwQuelle} onChange={(e) => setHwQuelle(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                              <option value="">Bitte wählen…</option>
+                              <option value="Stadtwasser / Leitungswasser">Stadtwasser / Leitungswasser</option>
+                              <option value="Eigener Brunnen">Eigener Brunnen</option>
+                              <option value="Weiß nicht">Weiß nicht</option>
+                            </select>
+                          </label>
+                          <label className="block text-xs font-semibold text-slate-700 space-y-1">
+                            <span>Personen im Haushalt</span>
+                            <select value={hwPersonen} onChange={(e) => setHwPersonen(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                              <option value="">Bitte wählen…</option>
+                              {['1', '2', '3', '4', '5', '6 oder mehr'].map((n) => (
+                                <option key={n} value={n}>
+                                  {n}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="block text-xs font-semibold text-slate-700 space-y-1">
+                            <span>Eigentum oder Miete?</span>
+                            <select value={hwEigentum} onChange={(e) => setHwEigentum(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                              <option value="">Bitte wählen…</option>
+                              <option value="Eigentum">Eigentum</option>
+                              <option value="Miete">Miete</option>
+                            </select>
+                          </label>
+                          <label className="block text-xs font-semibold text-slate-700 space-y-1">
+                            <span>Was stört am Wasser?</span>
+                            <select value={hwProbleme} onChange={(e) => setHwProbleme(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+                              <option value="">Bitte wählen…</option>
+                              <option value="Kalk">Kalk</option>
+                              <option value="Geschmack / Geruch">Geschmack / Geruch</option>
+                              <option value="Sorge um Schadstoffe">Sorge um Schadstoffe</option>
+                              <option value="Nichts – nur Analyse gewünscht">Nichts – nur Analyse gewünscht</option>
+                            </select>
+                          </label>
+                          <label className="block text-xs font-semibold text-slate-700 space-y-1 sm:col-span-2">
+                            <span>Wunschtermin kostenlose Wasseranalyse</span>
+                            <input type="datetime-local" value={hwTermin} onChange={(e) => setHwTermin(e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
+                          </label>
+                        </div>
+                        {hanseSettings && !hanseSettings.platform && (
+                          <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 space-y-2">
+                            <div className="text-xs font-bold text-sky-900">Wer ruft für den Wasserfilter nach?</div>
+                            {(['HANDOVER', 'SELF'] as const).map((m) => (
+                              <label key={m} className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
+                                <input type="radio" name="hwMode" checked={hwMode === m} onChange={() => setHwMode(m)} className="mt-0.5" />
+                                <span>
+                                  <strong>{m === 'HANDOVER' ? 'An Calendra übergeben' : 'Wir rufen selbst nach'}</strong> –{' '}
+                                  {m === 'HANDOVER'
+                                    ? `Calendra macht die Wasseranalyse und das Filterangebot. ${hanseSettings.commission.HANDOVER} € je Verkauf.`
+                                    : `Sie rufen nach 2–3 Tagen selbst an und melden den Verkauf. ${hanseSettings.commission.SELF} € je Verkauf.`}
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {(selectedProject === 'Elektromobil / Elektrorollstuhl' || selectedProject === 'Elektromobil') && (
                       <div className="space-y-4 pt-4 border-t border-slate-200">
                         <div className="flex items-center gap-2">

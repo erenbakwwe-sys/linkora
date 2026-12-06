@@ -7,6 +7,11 @@ import { memoryLeads, memoryProvenance, memoryEvents } from './ingestion.service
 import { planLeadEdit } from './lead-edit.js';
 
 const ANSWER_LABELS: Record<string, string> = {
+  hwQuelle: 'Woher kommt das Wasser?',
+  hwPersonen: 'Personen im Haushalt',
+  hwEigentum: 'Eigentum oder Miete?',
+  hwProbleme: 'Was stört am Wasser?',
+  hwTermin: 'Wunschtermin kostenlose Wasseranalyse',
   pvInstallLocation: 'Wo möchten Sie die Photovoltaik installieren?',
   pvRoofAge: 'Wie alt ist Ihr Dach?',
   pvRoofArea: 'Wie groß ist Ihre nutzbare Dachfläche?',

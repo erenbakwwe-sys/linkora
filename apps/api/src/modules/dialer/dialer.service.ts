@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger, Optional } from '@nestjs/common';
+import { TelephonyShopService } from '../telephony/telephony-shop.service.js';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../common/services/database.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -45,6 +46,7 @@ export class DialerService {
     private readonly agentStateService: AgentStateService,
     private readonly liveGateway: LiveGateway,
     private readonly marketplaceService: MarketplaceService,
+    @Optional() private readonly telephonyShop?: TelephonyShopService,
   ) {
     const provider = process.env.TELEPHONY_PROVIDER || 'GITASIS';
     if (provider === 'GITASIS') {
@@ -240,20 +242,34 @@ export class DialerService {
       const seconds = call.durationSeconds > 0
         ? call.durationSeconds
         : Math.max(0, Math.round((Date.now() - started) / 1000));
-      const perMinute = Number(process.env.CALL_COST_PER_MINUTE_EUR ?? 0.04);
       const billable = seconds > 0 ? Math.ceil(seconds / 60) * 60 : 0;
+      // price per minute of the company (landline / mobile) and the purchase price for the margin
+      const charge = this.telephonyShop
+        ? await this.telephonyShop.callCharge(tenantId, call.calleeNumber, billable).catch(() => null)
+        : null;
+      const perMinute = Number(process.env.CALL_COST_PER_MINUTE_EUR ?? 0.04);
+      const cost = charge ? charge.sell : Number(((billable / 60) * perMinute).toFixed(4));
+      const cdrId = randomUUID();
       try {
         await this.db.query(
           `INSERT INTO calls (
              id, tenant_id, lead_id, agent_id, telephony_provider, provider_call_id, caller_number, callee_number,
-             start_time, end_time, duration_seconds, billable_seconds, cost_eur, mos_score, jitter_ms, packet_loss_percent
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, $12, $13, $14, $15)`,
+             start_time, end_time, duration_seconds, billable_seconds, cost_eur, mos_score, jitter_ms, packet_loss_percent,
+             destination_type, provider_cost_eur
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, $12, $13, $14, $15, $16, $17)`,
           [
-            randomUUID(), tenantId, data.leadId, agentId, this.telephony.providerName, callId,
+            cdrId, tenantId, data.leadId, agentId, this.telephony.providerName, callId,
             call.callerNumber, call.calleeNumber, call.startTime, seconds, billable,
-            Number(((billable / 60) * perMinute).toFixed(4)), call.mos, call.jitterMs, call.packetLossPercent,
+            cost, call.mos, call.jitterMs, call.packetLossPercent,
+            charge?.type || null, charge?.cost ?? null,
           ],
         );
+        // the minutes are paid from the company's wallet
+        if (this.telephonyShop && cost > 0) {
+          await this.telephonyShop.chargeCall(tenantId, cdrId, cost, call.calleeNumber).catch((err: any) =>
+            this.logger.warn(`Gespräch konnte nicht abgebucht werden: ${err?.message || err}`),
+          );
+        }
       } catch (err: any) {
         this.logger.warn(`CDR konnte nicht gespeichert werden: ${err?.message || err}`);
       }

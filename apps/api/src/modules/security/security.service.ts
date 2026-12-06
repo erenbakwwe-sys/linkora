@@ -120,9 +120,11 @@ export class SecurityService {
     const t = await this.db.query(`SELECT is_platform_customer FROM tenants WHERE id = $1`, [tenantId]);
     if (!t.rows[0]?.is_platform_customer) return { required: false, missing: [], versions, accepted: [] };
     const r = await this.db.query(
+      // the newest acceptance per document, preferring the current version
       `SELECT DISTINCT ON (document) document, version, accepted_at, user_email
-         FROM legal_acceptances WHERE tenant_id = $1 ORDER BY document, accepted_at DESC`,
-      [tenantId],
+         FROM legal_acceptances WHERE tenant_id = $1
+        ORDER BY document, (document = 'AGB' AND version = $2 OR document = 'AVV' AND version = $3) DESC, accepted_at DESC`,
+      [tenantId, versions.AGB, versions.AVV],
     );
     const accepted = r.rows.map((x: any) => ({ document: x.document, version: x.version, acceptedAt: x.accepted_at, by: x.user_email }));
     const missing = (Object.keys(versions) as ('AGB' | 'AVV')[]).filter(

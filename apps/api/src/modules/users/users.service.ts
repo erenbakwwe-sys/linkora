@@ -536,7 +536,15 @@ export class UsersService implements OnModuleInit {
       assigned = res.rows.map((r: any) => r.caller_id_number);
     }
     const assignedNumbers = new Set(assigned);
-    return this.freeCallerNumbers.filter(n => !assignedNumbers.has(n));
+    // numbers the company bought in the number shop
+    let own: string[] = [];
+    if (isDatabaseConfigured()) {
+      const r = await this.db
+        .query(`SELECT e164 FROM phone_numbers WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY created_at`, [tenantId])
+        .catch(() => ({ rows: [] as any[] }));
+      own = r.rows.map((x: any) => x.e164);
+    }
+    return Array.from(new Set([...own, ...this.freeCallerNumbers])).filter((n) => !assignedNumbers.has(n));
   }
 
   async updateUser(

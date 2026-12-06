@@ -371,4 +371,62 @@ BEGIN
     END IF;
 END;
 $hx$;
+-- Telephony resale: phone numbers bought from the carrier and sold to the companies, prices per
+-- minute (landline / mobile), purchase prices for the margin report
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS minute_rate_mobile_eur NUMERIC(10, 4);
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS minute_rate_landline_eur NUMERIC(10, 4);
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS number_monthly_eur NUMERIC(10, 2);
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS number_holder JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS destination_type VARCHAR(20);
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS provider_cost_eur NUMERIC(12, 4);
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS charged BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS platform_settings (
+    key VARCHAR(60) PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by VARCHAR(255)
+);
+
+CREATE TABLE IF NOT EXISTS phone_numbers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    e164 VARCHAR(20) NOT NULL,
+    number_type VARCHAR(20) NOT NULL DEFAULT 'local',
+    locality VARCHAR(120),
+    provider VARCHAR(20) NOT NULL DEFAULT 'telnyx',
+    provider_order_id VARCHAR(80),
+    provider_number_id VARCHAR(80),
+    requirement_group_id VARCHAR(80),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    status_detail TEXT,
+    monthly_price_eur NUMERIC(10, 2) NOT NULL,
+    setup_price_eur NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    monthly_cost NUMERIC(10, 4),
+    upfront_cost NUMERIC(10, 4),
+    cost_currency VARCHAR(3),
+    assigned_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    next_billing_at TIMESTAMPTZ,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    activated_at TIMESTAMPTZ,
+    released_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_phone_numbers_tenant ON phone_numbers(tenant_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_phone_numbers_live ON phone_numbers(e164) WHERE status IN ('PENDING', 'ACTIVE');
+
+DO $tel$
+BEGIN
+    ALTER TABLE phone_numbers ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE phone_numbers FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'phone_numbers' AND policyname = 'phone_numbers_tenant_isolation') THEN
+        CREATE POLICY phone_numbers_tenant_isolation ON phone_numbers FOR ALL USING (app.is_accessible_tenant(tenant_id));
+    END IF;
+    ALTER TABLE platform_settings ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE platform_settings FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'platform_settings' AND policyname = 'platform_settings_system_only') THEN
+        CREATE POLICY platform_settings_system_only ON platform_settings FOR ALL USING (app.rls_bypass());
+    END IF;
+END;
+$tel$;
 `;

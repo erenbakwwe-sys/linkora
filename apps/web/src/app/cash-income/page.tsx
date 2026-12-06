@@ -155,7 +155,12 @@ export default function CashIncomePage() {
       {!hansePlatform && hanse && (
         <div className="bg-white rounded-xl border border-sky-200 shadow-sm overflow-hidden">
           <div className="p-4 border-b bg-sky-50/60 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900">Provisionen Hanse Wasserfilter (von Calendra)</h2>
+            <h2 className="text-sm font-bold text-slate-900">
+              Provisionen Hanse Wasserfilter (von Calendra){' '}
+              <a href="/hanse" className="ml-2 text-xs font-semibold text-sky-700 hover:underline">
+                Gutschriften &amp; Rechnungsdaten →
+              </a>
+            </h2>
             <div className="flex gap-4 text-xs">
               <span>
                 Offen: <strong className="text-amber-700">{eur(hanse.open)} €</strong>

@@ -3,6 +3,7 @@ import { HanseService, HANSE_PROJECT_ID, hanseCommission } from '../src/modules/
 const PLATFORM = '11111111-1111-1111-1111-111111111111';
 const FIRMA = '55555555-5555-5555-5555-555555555555';
 const LEAD = 'bbbbbbbb-1111-2222-3333-444444444444';
+const MODEL = 'abababab-1111-2222-3333-444444444444';
 
 /** Minimal fake of the leads table for one company lead. */
 function fakeDb(lead: Record<string, any>) {
@@ -66,10 +67,16 @@ describe('Hanse Wasserfilter', () => {
     const svc = new HanseService(fakeDb(baseLead({ hanse: { mode: 'HANDOVER' } })) as any, {} as any);
     await expect(svc.reportSale(FIRMA, LEAD, 'x')).rejects.toThrow('selbst nachtelefoniert');
     const db = fakeDb(baseLead({ hanse: { mode: 'SELF' } }));
-    await new HanseService(db as any, {} as any).reportSale(FIRMA, LEAD, 'Filter bestellt');
+    const self = new HanseService(db as any, {} as any);
+    jest.spyOn(self, 'filterModels').mockResolvedValue([{ id: MODEL, name: 'AquaPure 300', listPrice: 2490, isActive: true }]);
+    await expect(self.reportSale(FIRMA, LEAD, 'x')).rejects.toThrow('Filtermodell und Preis');
+    await expect(self.reportSale(FIRMA, LEAD, 'x', {}, { modelId: MODEL, priceGross: 0 })).rejects.toThrow('Verkaufspreis');
+    await expect(self.reportSale(FIRMA, LEAD, 'x', {}, { modelId: MODEL, priceGross: 2000, payment: 'RATEN', installments: 1 })).rejects.toThrow('Raten');
+    await self.reportSale(FIRMA, LEAD, 'Filter bestellt', {}, { modelId: MODEL, priceGross: '2.290,50'.replace('.', ''), payment: 'RATEN', installments: 24 });
     const upd = db.calls.find((c) => c.sql.includes("'platformReview'"));
     expect(upd.sql).toContain("status = 'QC_PENDING'");
     expect(JSON.parse(upd.params[2]).note).toBe('Filter bestellt');
+    expect(JSON.parse(upd.params[3])).toMatchObject({ model: 'AquaPure 300', priceGross: 2290.5, payment: 'RATEN', installments: 24 });
   });
 
   it('books the commission of the mode on a confirmed sale and never touches paid ones', async () => {

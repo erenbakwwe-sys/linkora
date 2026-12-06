@@ -11,6 +11,7 @@ import { TenantsService } from './modules/tenants/tenants.service.js';
 import { TenantsController } from './modules/tenants/tenants.controller.js';
 import { PlatformController } from './modules/tenants/platform.controller.js';
 import { PlatformService } from './modules/tenants/platform.service.js';
+import { PartnerApplicationsService } from './modules/tenants/partner-applications.service.js';
 import { DashboardService } from './modules/dashboard/dashboard.service.js';
 import { DashboardController } from './modules/dashboard/dashboard.controller.js';
 import { LiveGateway } from './modules/gateway/live.gateway.js';
@@ -76,6 +77,7 @@ import { BootstrapService } from './modules/system/bootstrap.service.js';
     AuthService,
     TenantsService,
     PlatformService,
+    PartnerApplicationsService,
     DashboardService,
     LiveGateway,
     UsersService,

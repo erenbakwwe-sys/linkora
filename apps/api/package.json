@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@linkora/db": "workspace:*",
     "@linkora/ai": "workspace:*",
+    "@linkora/db": "workspace:*",
     "@linkora/i18n": "workspace:*",
     "@linkora/shared": "workspace:*",
     "@linkora/telephony": "workspace:*",
@@ -34,6 +34,7 @@
     "papaparse": "^5.7.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "pdf-lib": "^1.17.1",
     "pg": "^8.13.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",

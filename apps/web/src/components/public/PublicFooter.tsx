@@ -75,6 +75,11 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({ brandName = 'Linkora
             </h4>
             <ul className="space-y-2">
               <li>
+                <Link href="/partner-werden" className="hover:text-slate-950 transition">
+                  {activeLocale === 'tr' ? 'Partner olun' : 'Partner werden'}
+                </Link>
+              </li>
+              <li>
                 <Link href="/de/leads-verkaufen-deutschland" className="hover:text-slate-950 transition">
                   {activeLocale === 'tr' ? 'Lead Satışı Yapın' : 'Leads verkaufen'}
                 </Link>

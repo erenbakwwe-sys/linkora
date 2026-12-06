@@ -276,4 +276,99 @@ BEGIN
     END IF;
 END;
 $la$;
+-- Billing data of a company (credit notes for Hanse commissions; for the platform company: issuer)
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Hanse Wasserfilter: advisors who do the free water analysis, their appointments, filter models,
+-- credit notes for paid-out commissions
+CREATE TABLE IF NOT EXISTS hanse_advisors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    phone VARCHAR(40),
+    postal_prefixes VARCHAR(200),
+    work_start SMALLINT NOT NULL DEFAULT 9,
+    work_end SMALLINT NOT NULL DEFAULT 18,
+    workdays VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
+    slot_minutes SMALLINT NOT NULL DEFAULT 60,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS hanse_appointments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    lead_id UUID NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    advisor_id UUID NOT NULL REFERENCES hanse_advisors(id) ON DELETE RESTRICT,
+    starts_at TIMESTAMPTZ NOT NULL,
+    ends_at TIMESTAMPTZ NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'BOOKED',
+    note TEXT,
+    sms_status VARCHAR(20),
+    sms_error TEXT,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_hanse_appointments_advisor ON hanse_appointments(advisor_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_hanse_appointments_lead ON hanse_appointments(lead_id);
+CREATE TABLE IF NOT EXISTS hanse_filter_models (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    list_price NUMERIC(10, 2),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE SEQUENCE IF NOT EXISTS hanse_credit_note_seq;
+CREATE TABLE IF NOT EXISTS hanse_payouts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    number VARCHAR(40) NOT NULL UNIQUE,
+    amount_net NUMERIC(12, 2) NOT NULL,
+    vat_rate NUMERIC(5, 2) NOT NULL DEFAULT 0,
+    vat NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    amount_gross NUMERIC(12, 2) NOT NULL,
+    items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    recipient JSONB NOT NULL DEFAULT '{}'::jsonb,
+    issuer JSONB NOT NULL DEFAULT '{}'::jsonb,
+    paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    paid_by VARCHAR(255)
+);
+CREATE INDEX IF NOT EXISTS idx_hanse_payouts_tenant ON hanse_payouts(tenant_id, paid_at DESC);
+
+-- Applications of call centers that want to join (public form); only the platform reads them
+CREATE TABLE IF NOT EXISTS partner_applications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(120) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    phone VARCHAR(40),
+    agents INTEGER,
+    message TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'NEU',
+    tenant_id UUID REFERENCES tenants(id) ON DELETE SET NULL,
+    client_ip VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    decided_at TIMESTAMPTZ,
+    decided_by VARCHAR(255)
+);
+
+DO $hx$
+DECLARE
+    tbl text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['hanse_advisors', 'hanse_appointments', 'hanse_filter_models', 'hanse_payouts'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
+        IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = tbl AND policyname = tbl || '_tenant_isolation') THEN
+            EXECUTE format('CREATE POLICY %I ON %I FOR ALL USING (app.is_accessible_tenant(tenant_id))', tbl || '_tenant_isolation', tbl);
+        END IF;
+    END LOOP;
+    ALTER TABLE partner_applications ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE partner_applications FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'partner_applications' AND policyname = 'partner_applications_system_only') THEN
+        CREATE POLICY partner_applications_system_only ON partner_applications FOR ALL USING (app.rls_bypass());
+    END IF;
+END;
+$hx$;
 `;

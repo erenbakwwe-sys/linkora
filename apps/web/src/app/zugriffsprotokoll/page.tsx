@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { Eye } from 'lucide-react';
@@ -58,13 +59,7 @@ export default function AccessLogPage() {
               </tr>
             </thead>
             <tbody>
-              {rows === null && !error && (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
-                    Wird geladen…
-                  </td>
-                </tr>
-              )}
+              {rows === null && !error && <SkeletonRows rows={4} cols={5} />}
               {rows?.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-6 text-center text-slate-400">

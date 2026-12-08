@@ -69,7 +69,7 @@ export function LegalGate() {
   };
 
   return (
-    <div className="fixed inset-0 z-[200] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="modal-overlay fixed inset-0 z-[200] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4">
         <div className="flex items-center gap-2 text-lg font-black text-slate-900">
           <FileSignature className="w-5 h-5 text-sky-600" /> Verträge annehmen

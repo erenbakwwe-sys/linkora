@@ -1,3 +1,4 @@
+import { LoginLimiter } from '../../common/security/login-limiter.js';
 import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
@@ -48,6 +49,11 @@ export class AuthService {
     private auditService: AuditService,
     private usersService: UsersService
   ) {}
+
+  /** Limit of failed sign-ins (per account and per IP address). */
+  get limiter() {
+    return new LoginLimiter(this.db);
+  }
 
   private verifyPassword(password: string, hash: string): boolean {
     return verifyPassword(password, hash);

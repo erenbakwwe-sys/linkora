@@ -325,16 +325,20 @@ export const DashboardOverview: React.FC = () => {
               </div>
             </div>
 
-            {/* Company Filter Dropdown */}
-            <div className="pt-3 pb-2">
-              <button className="w-full flex items-center justify-between border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 bg-slate-50/50 hover:bg-slate-50 transition">
-                <span>{t('common.all_companies')}</span>
-                <ChevronDown className="w-4 h-4 text-slate-400" />
-              </button>
-            </div>
-
             {/* Agent Rows with Duration Color-Coding */}
-            <div className="space-y-2 mt-2">
+            <div className="space-y-2 mt-3 stagger-items">
+              {agents.length === 0 && (
+                <div className="flex flex-col items-center justify-center text-center py-10 text-slate-400">
+                  <div className="relative mb-3">
+                    <span className="absolute inset-0 rounded-full bg-sky-200/60 animate-ping" style={{ animationDuration: '2.4s' }} />
+                    <span className="relative flex w-12 h-12 items-center justify-center rounded-full bg-sky-50 border border-sky-100">
+                      <Radio className="w-5 h-5 text-sky-500" />
+                    </span>
+                  </div>
+                  <div className="text-sm font-semibold text-slate-600">{t('dashboard.active_agents.empty_title')}</div>
+                  <div className="text-xs mt-1 max-w-xs">{t('dashboard.active_agents.empty_text')}</div>
+                </div>
+              )}
               {agents.map((agent) => {
                 const durationClass = getDurationClass(agent.seconds);
                 return (

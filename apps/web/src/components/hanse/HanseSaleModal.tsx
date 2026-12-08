@@ -56,7 +56,7 @@ export function HanseSaleModal(props: {
 
   const input = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm';
   return (
-    <div className="fixed inset-0 z-[150] bg-slate-950/50 flex items-center justify-center p-4" onClick={props.onCancel}>
+    <div className="modal-overlay fixed inset-0 z-[150] bg-slate-950/50 flex items-center justify-center p-4" onClick={props.onCancel}>
       <form onClick={(e) => e.stopPropagation()} onSubmit={submit} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3 text-slate-800">
         <div className="text-base font-bold">{props.title}</div>
         {models && models.length === 0 && (

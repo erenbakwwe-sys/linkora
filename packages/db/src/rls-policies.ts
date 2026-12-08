@@ -429,4 +429,20 @@ BEGIN
     END IF;
 END;
 $tel$;
+-- Failed sign-in attempts (limit against password guessing); only read by the API as system
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id BIGSERIAL PRIMARY KEY,
+    key VARCHAR(200) NOT NULL,
+    at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(key, at);
+DO $la2$
+BEGIN
+    ALTER TABLE login_attempts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE login_attempts FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'login_attempts' AND policyname = 'login_attempts_system_only') THEN
+        CREATE POLICY login_attempts_system_only ON login_attempts FOR ALL USING (app.rls_bypass());
+    END IF;
+END;
+$la2$;
 `;

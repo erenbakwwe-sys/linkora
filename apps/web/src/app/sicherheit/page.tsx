@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui/Skeleton';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { AppShell } from '@/components/shell/AppShell';
@@ -126,7 +127,7 @@ export default function SecurityPage() {
         )}
 
         {recovery && (
-          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 space-y-3">
+          <div className="notice-in rounded-2xl border border-amber-300 bg-amber-50 p-5 space-y-3">
             <div className="font-bold text-amber-900">Wiederherstellungscodes – jetzt sicher aufbewahren</div>
             <p className="text-xs text-amber-800">
               Jeder Code funktioniert genau einmal, falls das Telefon verloren geht. Sie werden nicht noch einmal angezeigt.
@@ -157,7 +158,12 @@ export default function SecurityPage() {
         )}
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-          {!status && <p className="text-sm text-slate-400">Wird geladen…</p>}
+          {!status && (
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-3 w-64" />
+            </div>
+          )}
 
           {status && status.enabled && (
             <>

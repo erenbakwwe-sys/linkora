@@ -127,7 +127,9 @@
         "light": "light: 0–5 Min",
         "medium": "medium: 5–10 Min",
         "dark": "dark: 10+ Min"
-      }
+      },
+      "empty_title": "Nobody is signed in right now",
+      "empty_text": "As soon as an agent joins the line, they appear here live with status and duration."
     }
   }
 }

@@ -9,7 +9,7 @@ import { ConnectorsService } from './connectors.service.js';
 import { VipCallDeliveryService } from './vipcall-delivery.service.js';
 import { LeadnodesDeliveryService } from './leadnodes-delivery.service.js';
 import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
-import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
+import { PlatformAdminGuard, Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { CurrentUser } from '../../common/guards/user.decorator.js';
 
 /** Never expose buyer signing secrets / API keys to the browser. */
@@ -132,6 +132,10 @@ export class MarketplaceController {
     return redactBuyer(this.marketplaceService.getBuyer(tId, id));
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+
   @Post('buyers')
   @ApiOperation({ summary: 'Create a new partner company / lead buyer (e.g. Aroundhome GmbH)' })
   async createBuyer(
@@ -152,6 +156,10 @@ export class MarketplaceController {
     return redactBuyer(await this.marketplaceService.createBuyer(tId, body));
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+
   @Put('buyers/:id')
   @ApiOperation({ summary: 'Update a partner company / lead buyer settings' })
   async updateBuyer(
@@ -163,6 +171,10 @@ export class MarketplaceController {
     await this.marketplaceService.refreshBuyers(tId);
     return redactBuyer(await this.marketplaceService.updateBuyer(tId, id, body));
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
 
   @Post('deliver')
   @ApiOperation({ summary: 'Deliver a lead directly to a partner/buyer (e.g. Aroundhome GmbH)' })
@@ -195,6 +207,8 @@ export class MarketplaceController {
     });
   }
 
+  @UseGuards(PlatformAdminGuard)
+
   @Post(['callbacks/partner', 'callbacks/:partnerSlug'])
   @ApiOperation({ summary: 'Inbound Webhook Callback: Partner reports back lead status (SOLD, REJECTED, ACCEPTED, etc.)' })
   async partnerCallback(
@@ -209,6 +223,8 @@ export class MarketplaceController {
       partnerName: partnerSlug || body.partner || body.partnerName || 'Aroundhome GmbH',
     });
   }
+
+  @UseGuards(PlatformAdminGuard)
 
   @Post('callbacks/gitasis')
   @ApiOperation({ summary: 'Gitasis (gitasis.com) Inbound Webhook for Appointments, Won, and Rejected Leads' })
@@ -233,6 +249,10 @@ export class MarketplaceController {
     };
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
+
   @Post('ping-post')
   @ApiOperation({ summary: 'Execute Ping-Post Waterfall matching for a lead' })
   async executePingPost(
@@ -250,6 +270,10 @@ export class MarketplaceController {
     // client-supplied data or a default score.
     throw new BadRequestException('Ping-Post ist nicht aktiv. Aroundhome-Leads werden über VIP Call gesendet.');
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
 
   @Post('secondary-sale')
   @ApiOperation({ summary: 'Execute secondary sale of an existing lead (Multi-Sale without schema change)' })
@@ -277,6 +301,10 @@ export class MarketplaceController {
     const tId = tenantId;
     return this.marketplaceService.getSales(tId);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
 
   @Post('returns')
   @ApiOperation({ summary: 'Process a lead return claim and issue an automated credit note' })
@@ -361,6 +389,10 @@ export class MarketplaceController {
       dlq: this.connectors.getDlq(),
     };
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
 
   @Post('webhooks/replay/:id')
   @ApiOperation({ summary: 'Replay a failed webhook from the DLQ' })

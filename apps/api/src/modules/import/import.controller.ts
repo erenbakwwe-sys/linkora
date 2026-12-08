@@ -1,4 +1,5 @@
-import { Controller, Post, Get, Body, Param, Query, BadRequestException } from '@nestjs/common';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
+import { Controller, Post, Get, Body, Param, Query, BadRequestException, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
 import { ImportService } from './import.service.js';
@@ -13,6 +14,10 @@ export class ImportController {
     private readonly ingestionService: IngestionService,
   ) {}
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
+
   @Post('preview')
   @ApiOperation({ summary: 'Parse CSV content, extract headers and suggest field mapping' })
   async previewCsv(@Body('csvContent') csvContent: string) {
@@ -21,6 +26,10 @@ export class ImportController {
     }
     return this.importService.previewCsv(csvContent);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Post('execute')
   @ApiOperation({ summary: 'Execute mapped CSV import with batch idempotency and quarantine routing' })
@@ -44,6 +53,10 @@ export class ImportController {
     const tId = tenantId;
     return this.ingestionService.getQuarantineRecords(tId);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Post('quarantine/:id/reprocess')
   @ApiOperation({ summary: 'Reprocess and validate a corrected quarantine record' })

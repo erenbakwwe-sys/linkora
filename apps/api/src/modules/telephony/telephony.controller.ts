@@ -4,11 +4,40 @@ import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.j
 import { isPlatformTenant } from '../../common/security/secrets.js';
 import { assertPlatformAdmin } from '../tenants/platform.service.js';
 import { TelephonyShopService } from './telephony-shop.service.js';
+import { TelephonySipService } from './telephony-sip.service.js';
+import { Public } from '../../common/guards/public.decorator.js';
 
 @ApiTags('Rufnummern & Minutenpreise')
 @Controller('telephony')
 export class TelephonyController {
-  constructor(private readonly shop: TelephonyShopService) {}
+  constructor(
+    private readonly shop: TelephonyShopService,
+    private readonly sip: TelephonySipService,
+  ) {}
+
+  // ---------------------------------------------------------------- SIP access of the company
+
+  @Get('sip')
+  @ApiOperation({ summary: 'SIP-Zugang der Firma (ohne Passwort)' })
+  sipAccount(@CurrentTenant() tenantId: string, @CurrentUser() user: any) {
+    this.shop.assertCompanyAdmin(user);
+    this.sip.syncSoon();
+    return this.sip.account(tenantId);
+  }
+
+  @Post('sip')
+  @ApiOperation({ summary: 'SIP-Zugang anlegen (Softphones der Agenten, Abrechnung über das Guthaben)' })
+  createSip(@CurrentTenant() tenantId: string, @CurrentUser() user: any) {
+    this.shop.assertCompanyAdmin(user);
+    return this.sip.create(tenantId);
+  }
+
+  @Get('sip/password')
+  @ApiOperation({ summary: 'SIP-Passwort anzeigen (nur Administratoren)' })
+  sipPassword(@CurrentTenant() tenantId: string, @CurrentUser() user: any) {
+    this.shop.assertCompanyAdmin(user);
+    return this.sip.password(tenantId);
+  }
 
   @Get('prices')
   @ApiOperation({ summary: 'Preise der eigenen Firma (Rufnummer, Minute Festnetz/Mobil)' })
@@ -115,10 +144,39 @@ export class TelephonyController {
     return this.shop.setCompanyRates(tenantId, body || {});
   }
 
+  @Get('platform/sip')
+  @ApiOperation({ summary: 'Calendra: SIP-Zugänge aller Firmen' })
+  allSip(@CurrentUser() user: any) {
+    assertPlatformAdmin(user);
+    this.sip.syncSoon();
+    return this.sip.all();
+  }
+
+  @Post('platform/calls/sync')
+  @ApiOperation({ summary: 'Calendra: Gespräche jetzt vom Anbieter abrufen und abrechnen' })
+  syncCalls(@CurrentUser() user: any) {
+    this.assertPlatformStaffAdmin(user);
+    return this.sip.syncCalls();
+  }
+
   @Post('platform/billing/run')
   @ApiOperation({ summary: 'Calendra: fällige Monatsgebühren der Rufnummern jetzt abbuchen' })
   runBilling(@CurrentUser() user: any) {
     this.assertPlatformStaffAdmin(user);
     return this.shop.chargeDue();
+  }
+}
+
+/** Call events of the carrier: only a trigger to read the (authenticated) call records. */
+@ApiTags('Rufnummern & Minutenpreise')
+@Controller(['webhooks', 'v1/webhooks'])
+export class TelnyxWebhookController {
+  constructor(private readonly sip: TelephonySipService) {}
+
+  @Public()
+  @Post('telnyx')
+  event() {
+    this.sip.syncSoon();
+    return { received: true };
   }
 }

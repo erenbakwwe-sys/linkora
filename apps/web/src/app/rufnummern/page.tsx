@@ -7,6 +7,7 @@ import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
 import { useAuth } from '@/context/AuthContext';
 import { useI18n } from '@/context/I18nContext';
 import { Kind, REQ_TEXT, UI } from './requirementTexts';
+import { SipCard } from './SipCard';
 import { AlertCircle, PhoneCall, Save, Search, ShoppingCart, Trash2, X } from 'lucide-react';
 
 const eur = (n: number | null | undefined, digits = 2) =>
@@ -245,7 +246,7 @@ function PurchaseDialog({ number, type, areaCode, onClose, onDone }: { number: a
 
 // ------------------------------------------------------------------ company view: own numbers + shop
 
-function Shop() {
+function Shop({ isPlatformView = false }: { isPlatformView?: boolean }) {
   const [prices, setPrices] = useState<any>(null);
   const [numbers, setNumbers] = useState<any[] | null>(null);
   const [users, setUsers] = useState<any[]>([]);
@@ -329,6 +330,8 @@ function Shop() {
       {msg && (
         <div className={`notice-in text-sm rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200'}`}>{msg.text}</div>
       )}
+
+      {!isPlatformView && <SipCard />}
 
       <div className={`${card} overflow-x-auto`}>
         <div className="px-4 py-3 border-b font-bold text-slate-900">Ihre Rufnummern</div>
@@ -547,10 +550,11 @@ function Settings() {
         <div className="font-bold text-slate-900">Einkaufspreise (für die Marge)</div>
         <p className="text-xs text-slate-500">Minutenpreise aus Ihrem Telnyx-Tarif. Nummern-Einkaufspreise kommen automatisch von Telnyx.</p>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         {field('Einkauf Minute Festnetz', ['minuteCost', 'landline'])}
         {field('Einkauf Minute Mobilfunk', ['minuteCost', 'mobile'])}
         {field('Kurs: EUR je USD', ['eurPerUsd'], 'Telnyx rechnet in USD ab')}
+        {field('SIP sperren unter (€)', ['blockBelowEur'], 'Guthaben + Kreditlinie; 0 = bei leerem Guthaben')}
       </div>
       <div className="flex items-center gap-3">
         <button className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">
@@ -595,8 +599,23 @@ function Margin() {
   return (
     <div className="space-y-4">
       <MfaRequiredNotice />
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         Monat <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded border border-slate-200 px-2 py-1" />
+        <button
+          onClick={async () => {
+            try {
+              const r = await api('/api/telephony/platform/calls/sync', 'POST');
+              setErr('');
+              window.alert(`${r.read} Gesprächsdatensätze gelesen, ${r.billed} neu abgerechnet.`);
+              load();
+            } catch (e: any) {
+              setErr(e.message);
+            }
+          }}
+          className="ml-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Gespräche jetzt abrufen
+        </button>
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
       {!d && !err && <SkeletonCard lines={3} />}
@@ -706,7 +725,7 @@ export default function NumbersPage() {
           </div>
         )}
         <div key={tab} className="tab-in">
-          {tab === 'shop' && <Shop />}
+          {tab === 'shop' && <Shop isPlatformView={isPlatform} />}
           {tab === 'settings' && <Settings />}
           {tab === 'margin' && <Margin />}
         </div>

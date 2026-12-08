@@ -4,18 +4,19 @@ import { HeaderNav } from '@/components/public/HeaderNav';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { ContactFormSection } from '@/components/public/ContactFormSection';
 import { ShieldCheck, CheckCircle2, TrendingUp, DollarSign, ArrowRight, Database } from 'lucide-react';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Leads verkaufen in Deutschland | Höchste Vergütung & Sofortige Auszahlung',
   description:
     'Monetarisieren Sie Ihre B2C-Leads (PV, Wärmepumpen, Sanierung) an verifizierte deutsche Fachbetriebe. Anonymisiertes Ping-Post Matching & transparente Gutschriften.',
   alternates: {
-    canonical: 'https://linkora.io/de/leads-verkaufen-deutschland',
+    canonical: `${SITE_URL}/de/leads-verkaufen-deutschland`,
   },
   openGraph: {
     title: 'B2C Leads verkaufen in Deutschland — Linkora Lead-Marktplatz',
     description: 'Direkter Zugang zu 4+ deutschen Großabnehmern. Faire Preise und tägliche Abrechnung.',
-    url: 'https://linkora.io/de/leads-verkaufen-deutschland',
+    url: `${SITE_URL}/de/leads-verkaufen-deutschland`,
     type: 'website',
   },
 };

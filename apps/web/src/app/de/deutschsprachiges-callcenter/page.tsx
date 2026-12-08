@@ -4,18 +4,19 @@ import { HeaderNav } from '@/components/public/HeaderNav';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { ContactFormSection } from '@/components/public/ContactFormSection';
 import { Headphones, Sparkles, Globe, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Deutschsprachiges Callcenter in der Türkei & Nearshore | Linkora Cloud-Dialer',
   description:
     'Spezialisierte Cloud-Dialer Plattform für deutschsprachige Call-Center in der Türkei und Nearshore. Mit bilingualem TR-Assist, KI-Briefing und DSGVO-Servern.',
   alternates: {
-    canonical: 'https://linkora.io/de/deutschsprachiges-callcenter',
+    canonical: `${SITE_URL}/de/deutschsprachiges-callcenter`,
   },
   openGraph: {
     title: 'Deutschsprachige Callcenter Software — TR AI-Assist Dialer',
     description: 'Cloud-Dialer & Lead-Management für Outbound-Teams in Istanbul, Izmir & Antalya.',
-    url: 'https://linkora.io/de/deutschsprachiges-callcenter',
+    url: `${SITE_URL}/de/deutschsprachiges-callcenter`,
     type: 'website',
   },
 };

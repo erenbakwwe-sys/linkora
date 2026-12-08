@@ -3,8 +3,10 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { I18nProvider } from '@/context/I18nContext';
 import { SidebarProvider } from '@/context/SidebarContext';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'Linkora — Unified Lead Bank & AI Call-Center Platform',
   description: 'White-label multi-tenant lead management and integrated cloud dialer platform',
 };

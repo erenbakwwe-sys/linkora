@@ -4,18 +4,19 @@ import { HeaderNav } from '@/components/public/HeaderNav';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { ContactFormSection } from '@/components/public/ContactFormSection';
 import { Flame, CheckCircle2, ShieldCheck, ThermometerSun } from 'lucide-react';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Wärmepumpen Leads kaufen | Vorqualifizierte Heizungstausch Anfragen',
   description:
     'Qualifizierte Wärmepumpen- und Heizungs-Leads für SHK-Fachbetriebe und Energieberater in Deutschland. Mit aktuellem Heizungstyp, Baujahr & Sanierungsplan.',
   alternates: {
-    canonical: 'https://linkora.io/de/waermepumpen-leads',
+    canonical: `${SITE_URL}/de/waermepumpen-leads`,
   },
   openGraph: {
     title: 'Geprüfte Wärmepumpen Leads — Linkora SHK Marktplatz',
     description: 'Eigentümer von Ein- und Zweifamilienhäusern mit konkreter Heizungstausch-Absicht.',
-    url: 'https://linkora.io/de/waermepumpen-leads',
+    url: `${SITE_URL}/de/waermepumpen-leads`,
     type: 'website',
   },
 };

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { HanseStagePanel } from '@/components/hanse/HanseStagePanel';
 import { HanseBookingPanel } from '@/components/hanse/HanseBookingPanel';
 import { HanseSaleModal } from '@/components/hanse/HanseSaleModal';
 import { AppShell } from '@/components/shell/AppShell';
@@ -1208,15 +1209,13 @@ export default function LeadsPage() {
                             ) : (
                               <p className="text-xs">Eigener Lead.</p>
                             )}
-                            {h.followUpAt && (
-                              <p className="text-xs text-sky-900">Nachfass-Anruf geplant: {new Date(h.followUpAt).toLocaleString('de-DE')}</p>
-                            )}
                             {h.sale && (
                               <p className="text-xs text-emerald-800">
                                 Verkauft: {h.sale.model} · {eurTxt(h.sale.priceGross)} brutto ·{' '}
                                 {h.sale.payment === 'RATEN' ? `${h.sale.installments} Raten` : 'Einmalzahlung'}
                               </p>
                             )}
+                            <HanseStagePanel lead={ld} busy={hanseBusy} call={hanseCall} />
                             <HanseBookingPanel
                               leadId={String(ld.id)}
                               postalCode={ld.postal_code}
@@ -1226,17 +1225,6 @@ export default function LeadsPage() {
                               }}
                             />
                             <div className="flex flex-wrap gap-2">
-                              <button
-                                disabled={hanseBusy}
-                                className={`${btn} bg-sky-700 hover:bg-sky-600`}
-                                onClick={() => {
-                                  const days = window.prompt('Wasseranalyse erledigt. Nachfass-Anruf in wie vielen Tagen?', '2');
-                                  if (days === null) return;
-                                  hanseCall(`/api/hanse/leads/${ld.id}/outcome`, { outcome: 'ANALYSIS_DONE', followUpDays: Number(days) || 2 }, 'Rückruf für das Filterangebot angelegt.');
-                                }}
-                              >
-                                Wasseranalyse erledigt
-                              </button>
                               <button
                                 disabled={hanseBusy}
                                 className={`${btn} bg-emerald-600 hover:bg-emerald-500`}
@@ -1274,6 +1262,7 @@ export default function LeadsPage() {
                                 {h.saleReported && ` Verkauf gemeldet am ${new Date(h.saleReported.at).toLocaleString('de-DE')} – wartet auf Bestätigung.`}
                               </p>
                             )}
+                            {h.mode === 'SELF' && <HanseStagePanel lead={ld} busy={hanseBusy} call={hanseCall} />}
                             {!h.commission && (
                               <div className="flex flex-wrap gap-2">
                                 {h.mode !== 'HANDOVER' && (

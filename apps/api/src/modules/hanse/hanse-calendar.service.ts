@@ -271,10 +271,19 @@ export class HanseCalendarService {
       await client.query(
         `UPDATE leads
             SET extra_data = jsonb_set(COALESCE(extra_data, '{}'::jsonb), '{hanse}',
-                  COALESCE(extra_data->'hanse', '{}'::jsonb) || jsonb_build_object('appointment', $3::jsonb)),
+                  COALESCE(extra_data->'hanse', '{}'::jsonb) || jsonb_build_object('appointment', $3::jsonb)
+                  || CASE WHEN COALESCE(extra_data->'hanse'->>'stage', '') IN ('', 'ANALYSE_VEREINBART')
+                          THEN jsonb_build_object('stage', 'ANALYSE_VEREINBART',
+                                 'stages', COALESCE(extra_data->'hanse'->'stages', '[]'::jsonb) || jsonb_build_array($4::jsonb))
+                          ELSE '{}'::jsonb END),
                 updated_at = NOW()
           WHERE id = $1 AND tenant_id = $2`,
-        [leadId, platform, JSON.stringify({ id: row.id, startsAt: start.toISOString(), advisor: advisor.name })],
+        [
+          leadId,
+          platform,
+          JSON.stringify({ id: row.id, startsAt: start.toISOString(), advisor: advisor.name }),
+          JSON.stringify({ stage: 'ANALYSE_VEREINBART', at: new Date().toISOString(), by: actor?.email || null }),
+        ],
       );
       await client.query(
         `INSERT INTO lead_events (lead_id, tenant_id, event_type, actor_type, payload) VALUES ($1, $2, 'HANSE_APPOINTMENT', 'USER', $3)`,

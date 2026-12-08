@@ -94,10 +94,11 @@ export default function PlatformLeadsPage() {
     loadHanse();
   }, []);
   const payout = async (c: any) => {
-    if (!window.confirm(`${c.open_count} offene Provision(en) von „${c.name}“ über ${eur(c.open_eur)} € (netto) auszahlen und Gutschrift erstellen?`)) return;
+    if (!window.confirm(`Fällige Provisionen von „${c.name}“ über ${eur(c.due_eur)} € (netto) auszahlen und Gutschrift erstellen? Provisionen in der 14-tägigen Widerrufsfrist bleiben offen.`)) return;
     const res = await fetch(`/api/hanse/platform/commissions/${c.id}/payout`, { method: 'POST' });
     const d = await res.json().catch(() => null);
     if (!res.ok) setError(d?.message || `HTTP ${res.status}`);
+    else if (!d?.creditNote && d?.note) window.alert(d.note);
     else if (d?.creditNote) window.alert(`Gutschrift ${d.creditNote.number} erstellt: ${eur(d.creditNote.gross)} € (netto ${eur(d.creditNote.net)} € + USt ${eur(d.creditNote.vat)} €). PDF unter „Hanse Wasserfilter → Gutschriften“.`);
     await loadHanse();
   };
@@ -404,10 +405,13 @@ export default function PlatformLeadsPage() {
                     <td className="py-2.5 px-4 text-right">{c.self_calling}</td>
                     <td className="py-2.5 px-4 text-right font-semibold text-amber-700">
                       {eur(c.open_eur)} € <span className="text-xs text-slate-400">({c.open_count})</span>
+                      {Number(c.open_eur) > Number(c.due_eur || 0) && (
+                        <div className="text-[11px] font-normal text-slate-500">davon fällig {eur(c.due_eur)} € · Rest in Widerrufsfrist</div>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right text-emerald-700">{eur(c.paid_eur)} €</td>
                     <td className="py-2.5 px-4 text-right">
-                      {c.open_count > 0 && (
+                      {Number(c.due_eur) > 0 && (
                         <button onClick={() => payout(c)} className="px-2.5 py-1 rounded-md border border-emerald-300 text-emerald-800 text-xs font-semibold hover:bg-emerald-50">
                           Auszahlen + Gutschrift
                         </button>

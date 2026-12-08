@@ -58,6 +58,29 @@ export class HanseController {
     return this.hanse.platformOutcome(id, body?.outcome as any, { note: body?.note, followUpDays: body?.followUpDays, actor: user, sale: body?.sale });
   }
 
+  @Post('leads/:id/stage')
+  @ApiOperation({ summary: 'Verkaufsschritt erfassen (Analyse, Ergebnis, Angebot, Ratenkauf) – optional Rückruf in N Tagen' })
+  setStage(
+    @CurrentTenant() tenantId: string,
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() body: { stage?: string; note?: string; followUpDays?: number },
+  ) {
+    return this.hanse.setStage(tenantId, id, String(body?.stage || ''), { note: body?.note, followUpDays: body?.followUpDays, actor: user });
+  }
+
+  @Post('leads/:id/widerruf')
+  @ApiOperation({ summary: 'Widerruf des Kunden erfassen (Storno, offene Provision entfällt)' })
+  widerruf(@CurrentTenant() tenantId: string, @CurrentUser() user: any, @Param('id') id: string, @Body() body: { note?: string }) {
+    return this.hanse.recordWiderruf(tenantId, id, String(body?.note || ''), user);
+  }
+
+  @Get('funnel')
+  @ApiOperation({ summary: 'Verkaufsweg: Quoten von der Wasseranalyse bis zum Verkauf (letzte N Tage)' })
+  funnel(@CurrentTenant() tenantId: string, @Query('days') days?: string) {
+    return this.hanse.funnel(tenantId, Number(days) || 90);
+  }
+
   // ---------------------------------------------------------------- filter models & revenue
 
   @Get('models')

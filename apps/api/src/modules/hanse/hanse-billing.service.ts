@@ -3,7 +3,7 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { runAsSystem, runAsTenant } from '../../common/services/request-context.js';
 import { getPlatformTenantId, isPlatformTenant } from '../../common/security/secrets.js';
-import { HANSE_PROJECT_ID } from './hanse.service.js';
+import { HANSE_PROJECT_ID, WIDERRUF_DAYS } from './hanse.service.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -100,11 +100,14 @@ export class HanseBillingService {
             SET extra_data = jsonb_set(extra_data, '{hanse,commission}',
                   (extra_data->'hanse'->'commission') || jsonb_build_object('status', 'AUSGEZAHLT', 'paidAt', $3::text, 'paidBy', $4::text))
           WHERE tenant_id = $1 AND project_id = $2 AND extra_data->'hanse'->'commission'->>'status' = 'OFFEN'
+            -- only after the customer's 14-day cancellation period
+            AND COALESCE((extra_data->'hanse'->'sale'->>'soldAt')::timestamptz, (extra_data->'hanse'->'commission'->>'bookedAt')::timestamptz)
+                <= NOW() - make_interval(days => ${WIDERRUF_DAYS})
           RETURNING id, first_name, last_name, extra_data->'hanse'->'commission' AS commission,
                     COALESCE(extra_data->'hanse'->'sale'->>'soldAt', extra_data->'hanse'->'commission'->>'bookedAt') AS sold_at`,
         [tenantId, HANSE_PROJECT_ID, paidAt, actor?.email || ''],
       );
-      if (!r.rows.length) return { paid: 0, amountEur: 0, paidAt, creditNote: null };
+      if (!r.rows.length) return { paid: 0, amountEur: 0, paidAt, creditNote: null, note: `Keine fälligen Provisionen – Provisionen werden ${WIDERRUF_DAYS} Tage nach dem Verkauf (Widerrufsfrist) fällig.` };
       const items = r.rows.map((x: any) => ({
         leadId: x.id,
         customer: [x.first_name, x.last_name ? `${String(x.last_name).charAt(0)}.` : ''].filter(Boolean).join(' '),

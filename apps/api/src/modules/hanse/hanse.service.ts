@@ -34,6 +34,45 @@ export interface HanseSaleInput {
 
 export const PAYMENT_LABEL: Record<string, string> = { EINMAL: 'Einmalzahlung', RATEN: 'Ratenzahlung' };
 
+/**
+ * Steps of a filter sale on the phone: water analysis → result → offer → instalment purchase
+ * (Klarna) → sale → 14-day cancellation period. Stored in extra_data.hanse.stage / .stages.
+ */
+export const HANSE_STAGES: Record<string, string> = {
+  ANALYSE_VEREINBART: 'Wasseranalyse vereinbart',
+  ERGEBNIS_DA: 'Ergebnis liegt vor',
+  ANGEBOT: 'Angebot gemacht',
+  KLARNA_BEANTRAGT: 'Ratenkauf (Klarna) beantragt',
+  KLARNA_ABGELEHNT: 'Ratenkauf abgelehnt',
+  VERKAUFT: 'Verkauft',
+  WIDERRUF: 'Widerrufen',
+  KEIN_INTERESSE: 'Kein Interesse',
+};
+/** Stages a user sets by hand (sale, cancellation and "no interest" have their own actions). */
+export const MANUAL_STAGES = ['ANALYSE_VEREINBART', 'ERGEBNIS_DA', 'ANGEBOT', 'KLARNA_BEANTRAGT', 'KLARNA_ABGELEHNT'];
+const FINAL_STAGES = ['VERKAUFT', 'WIDERRUF', 'KEIN_INTERESSE'];
+/** Text of the callback a stage schedules. */
+const STAGE_CALLBACK: Record<string, string> = {
+  ANALYSE_VEREINBART: 'Ergebnis der Wasseranalyse erfragen',
+  ERGEBNIS_DA: 'Filterangebot nach Wasseranalyse',
+  ANGEBOT: 'Kunde überlegt – erneut anrufen',
+  KLARNA_BEANTRAGT: 'Entscheidung zum Ratenkauf nachfragen',
+  KLARNA_ABGELEHNT: 'Ratenkauf abgelehnt – andere Zahlungsart besprechen',
+};
+/** Statutory cancellation period for distance sales (days). */
+export const WIDERRUF_DAYS = 14;
+const DAY = 86400000;
+
+/** End of the cancellation period of a sold lead, or null. */
+export function widerrufEnds(h: any): Date | null {
+  const at = h?.sale?.soldAt || h?.saleReported?.at || h?.commission?.bookedAt;
+  const t = at ? Date.parse(at) : NaN;
+  return Number.isFinite(t) ? new Date(t + WIDERRUF_DAYS * DAY) : null;
+}
+
+/** Funnel order: a later step implies the earlier ones. */
+const FUNNEL = ['ANALYSE_VEREINBART', 'ERGEBNIS_DA', 'ANGEBOT', 'VERKAUFT'];
+
 @Injectable()
 export class HanseService {
   constructor(
@@ -159,6 +198,169 @@ export class HanseService {
     });
     await this.event(lead.tenant_id, lead.id, 'HANSE_HANDOVER', { platformLeadId, by: actor?.email || null });
     return { mode: 'HANDOVER', commissionEur: hanseCommission('HANDOVER'), platformLeadId, duplicate: !!res.isDuplicate };
+  }
+
+  // ------------------------------------------------------------------ sales steps
+
+  /** Appends a step to the lead's history (kept short). */
+  private async pushStage(tenantId: string, leadId: string, stage: string, extra: Record<string, any> = {}, actor?: { email?: string }, note?: string) {
+    const r = await this.db.query(`SELECT extra_data->'hanse'->'stages' AS stages FROM leads WHERE id = $1 AND tenant_id = $2`, [leadId, tenantId]);
+    const stages = Array.isArray(r.rows[0]?.stages) ? r.rows[0].stages : [];
+    stages.push({ stage, at: new Date().toISOString(), by: actor?.email || null, ...(note ? { note } : {}) });
+    await this.mergeHanse(tenantId, leadId, { ...extra, stage, stages: stages.slice(-50) });
+  }
+
+  private async scheduleCallback(tenantId: string, leadId: string, days: number, text: string, actor?: { id?: string }) {
+    const at = new Date(Date.now() + days * DAY);
+    at.setUTCHours(9, 0, 0, 0); // 10:00 Berlin (winter)
+    await this.db.query(
+      `INSERT INTO callbacks (id, tenant_id, lead_id, assigned_user_id, scheduled_at, timezone, notes, status)
+       VALUES ($1, $2, $3, $4, $5, 'Europe/Berlin', $6, 'PENDING')`,
+      [randomUUID(), tenantId, leadId, actor?.id && /^[0-9a-f-]{36}$/i.test(actor.id) ? actor.id : null, at.toISOString(), `Hanse Wasserfilter: ${text}`],
+    );
+    return at;
+  }
+
+  /** Only Calendra (own leads) and companies that call themselves work the sales steps. */
+  private assertCanWork(tenantId: string, lead: any) {
+    if (isPlatformTenant(tenantId)) return;
+    const h = lead.extra_data?.hanse || {};
+    if (h.mode !== 'SELF') throw new BadRequestException('Die Verkaufsschritte erfassen Sie, wenn Sie selbst nachtelefonieren.');
+  }
+
+  /** Records a sales step; optionally schedules the next call in N days. */
+  async setStage(tenantId: string, leadId: string, stage: string, opts: { note?: string; followUpDays?: number; actor?: { id?: string; email?: string } } = {}) {
+    if (!MANUAL_STAGES.includes(stage)) throw new BadRequestException('Unbekannter Verkaufsschritt.');
+    const lead = await this.loadLead(tenantId, leadId);
+    this.assertCanWork(tenantId, lead);
+    const h = lead.extra_data?.hanse || {};
+    if (FINAL_STAGES.includes(h.stage) || lead.status === 'SOLD' || h.saleReported) {
+      throw new BadRequestException('Für diesen Lead ist der Verkaufsweg bereits abgeschlossen.');
+    }
+    const note = String(opts.note || '').trim().slice(0, 500) || undefined;
+    let followUpAt: string | null = null;
+    const days = Number(opts.followUpDays);
+    if (Number.isFinite(days) && days > 0) {
+      const at = await this.scheduleCallback(tenantId, leadId, Math.min(Math.round(days), 30), STAGE_CALLBACK[stage] + (note ? ` – ${note}` : ''), opts.actor);
+      followUpAt = at.toISOString();
+    }
+    const extra: Record<string, any> = followUpAt ? { followUpAt } : {};
+    if (stage === 'ERGEBNIS_DA') extra.analysisDoneAt = new Date().toISOString();
+    await this.pushStage(tenantId, leadId, stage, extra, opts.actor, note);
+    await this.event(tenantId, leadId, 'HANSE_STAGE', { stage, note: note || null, followUpAt, by: opts.actor?.email || null });
+    return { stage, label: HANSE_STAGES[stage], followUpAt };
+  }
+
+  /**
+   * The customer cancelled within the cancellation period: the lead becomes Storno and an unpaid
+   * commission is removed. A commission that was already paid out is flagged for offsetting.
+   */
+  async recordWiderruf(tenantId: string, leadId: string, note: string, actor?: { id?: string; email?: string }) {
+    const lead = await this.loadLead(tenantId, leadId);
+    this.assertCanWork(tenantId, lead);
+    const h = lead.extra_data?.hanse || {};
+    if (h.stage === 'WIDERRUF') throw new BadRequestException('Der Widerruf ist bereits erfasst.');
+    if (lead.status !== 'SOLD' && !h.saleReported && !h.sale) throw new BadRequestException('Ein Widerruf ist nur nach einem Verkauf möglich.');
+    const reason = String(note || '').trim().slice(0, 500) || 'Widerruf durch den Kunden';
+    const widerruf: Record<string, any> = { at: new Date().toISOString(), note: reason, by: actor?.email || null };
+    if (h.commission?.status === 'AUSGEZAHLT') widerruf.commissionAlreadyPaid = true;
+    await this.db.query(`UPDATE leads SET status = 'STORNO', updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, [leadId, tenantId]);
+    await this.pushStage(tenantId, leadId, 'WIDERRUF', { widerruf }, actor, reason);
+    await this.event(tenantId, leadId, 'HANSE_WIDERRUF', widerruf);
+    if (!isPlatformTenant(tenantId)) {
+      await this.syncCommission(tenantId, leadId, false);
+      return { stage: 'WIDERRUF', commissionAlreadyPaid: !!widerruf.commissionAlreadyPaid };
+    }
+    // a handed-over lead: the company's lead follows (Storno, commission removed unless paid)
+    const source = lead.extra_data?.hanseSource;
+    let paid = false;
+    if (source?.tenantId && source?.leadId) {
+      await runAsTenant(source.tenantId, async () => {
+        const r = await this.db.query(`SELECT extra_data->'hanse' AS h FROM leads WHERE id = $1 AND tenant_id = $2`, [source.leadId, source.tenantId]);
+        const sh = r.rows[0]?.h || {};
+        paid = sh.commission?.status === 'AUSGEZAHLT';
+        await this.applyDecision(source.tenantId, source.leadId, 'STORNO', `Widerruf: ${reason}`, actor);
+        await this.pushStage(source.tenantId, source.leadId, 'WIDERRUF', { widerruf: { ...widerruf, commissionAlreadyPaid: paid || undefined } }, actor, reason);
+      });
+    }
+    return { stage: 'WIDERRUF', company: source?.company || null, commissionAlreadyPaid: paid };
+  }
+
+  /**
+   * Conversion of the sales steps for leads created in the last N days. Companies see their own
+   * self-called leads; Calendra sees its own leads and those of all companies calling themselves.
+   */
+  async funnel(tenantId: string, days = 90) {
+    const span = Math.min(Math.max(Math.round(Number(days) || 90), 7), 730);
+    const empty = { days: span, steps: [], total: 0, klarna: { requested: 0, declined: 0 }, sold: 0, widerruf: 0, inPeriod: 0, kept: 0, noInterest: 0, open: 0, bySource: [], handedOver: null };
+    if (!isDatabaseConfigured()) return empty;
+    const platform = isPlatformTenant(tenantId);
+    const pid = getPlatformTenantId();
+    const rows = (
+      platform
+        ? await runAsSystem(() =>
+            this.db.query(
+              `SELECT l.id, l.tenant_id, l.status, tn.name AS company, l.extra_data->'hanse' AS h, l.extra_data->'hanseSource'->>'company' AS src
+                 FROM leads l JOIN tenants tn ON tn.id = l.tenant_id
+                WHERE l.project_id = $1 AND l.created_at >= NOW() - make_interval(days => $3::int)
+                  AND (l.tenant_id = $2 OR (tn.is_platform_customer AND l.extra_data->'hanse'->>'mode' = 'SELF'))`,
+              [HANSE_PROJECT_ID, pid, span],
+            ),
+          )
+        : await this.db.query(
+            `SELECT l.id, l.tenant_id, l.status, NULL AS company, l.extra_data->'hanse' AS h, NULL AS src
+               FROM leads l WHERE l.tenant_id = $1 AND l.project_id = $2 AND l.created_at >= NOW() - make_interval(days => $3::int)`,
+            [tenantId, HANSE_PROJECT_ID, span],
+          )
+    ).rows;
+    const now = Date.now();
+    const work = platform ? rows : rows.filter((r: any) => r.h?.mode === 'SELF');
+    const summarize = (list: any[]) => {
+      const reached = FUNNEL.map(() => 0);
+      let requested = 0, declined = 0, widerruf = 0, inPeriod = 0, noInterest = 0;
+      for (const r of list) {
+        const h = r.h || {};
+        const seen = new Set<string>((Array.isArray(h.stages) ? h.stages : []).map((x: any) => x.stage));
+        if (h.appointment) seen.add('ANALYSE_VEREINBART');
+        if (h.analysisDoneAt) seen.add('ERGEBNIS_DA');
+        if (seen.has('KLARNA_BEANTRAGT') || seen.has('KLARNA_ABGELEHNT')) seen.add('ANGEBOT'); // instalments follow an offer
+        const sold = r.status === 'SOLD' || !!h.commission || seen.has('VERKAUFT') || seen.has('WIDERRUF');
+        if (sold) seen.add('VERKAUFT');
+        let max = -1;
+        FUNNEL.forEach((st, i) => { if (seen.has(st)) max = i; });
+        for (let i = 0; i <= max; i++) reached[i] += 1;
+        if (seen.has('KLARNA_BEANTRAGT') || seen.has('KLARNA_ABGELEHNT') || h.sale?.payment === 'RATEN') requested += 1;
+        if (seen.has('KLARNA_ABGELEHNT')) declined += 1;
+        if (seen.has('WIDERRUF')) widerruf += 1;
+        else if (sold) { const end = widerrufEnds(h); if (end && end.getTime() > now) inPeriod += 1; }
+        if (!sold && (h.stage === 'KEIN_INTERESSE' || r.status === 'STORNO')) noInterest += 1;
+      }
+      const total = list.length;
+      const steps = [{ key: 'LEADS', label: 'Leads', count: total, rate: null as number | null }].concat(
+        FUNNEL.map((st, i) => {
+          const prev = i === 0 ? total : reached[i - 1];
+          return { key: st, label: HANSE_STAGES[st], count: reached[i], rate: prev ? Math.round((reached[i] / prev) * 1000) / 10 : null };
+        }),
+      );
+      const sold = reached[FUNNEL.length - 1];
+      return { total, steps, klarna: { requested, declined }, sold, widerruf, inPeriod, kept: sold - widerruf - inPeriod, noInterest, open: total - sold - noInterest };
+    };
+    const result: any = { days: span, ...summarize(work) };
+    if (platform) {
+      const groups = new Map<string, any[]>();
+      for (const r of work) {
+        const k = r.tenant_id === pid ? (r.src ? `${r.src} (übergeben)` : 'Calendra direkt') : `${r.company} (selbst)`;
+        groups.set(k, [...(groups.get(k) || []), r]);
+      }
+      result.bySource = Array.from(groups.entries())
+        .map(([source, list]) => { const x = summarize(list); return { source, total: x.total, sold: x.sold, widerruf: x.widerruf, kept: x.kept }; })
+        .sort((a, b) => b.sold - a.sold);
+    } else {
+      const handed = rows.filter((r: any) => r.h?.mode === 'HANDOVER');
+      result.bySource = [];
+      result.handedOver = { count: handed.length, sold: handed.filter((r: any) => r.status === 'SOLD').length };
+    }
+    return result;
   }
 
   // ------------------------------------------------------------------ filter models & sales
@@ -328,7 +530,7 @@ export class HanseService {
           [randomUUID(), platform, platformLeadId, opts.actor?.id && /^[0-9a-f-]{36}$/i.test(opts.actor.id) ? opts.actor.id : null, at.toISOString(),
             `Hanse Wasserfilter: Nachfass nach Wasseranalyse${note ? ` – ${note}` : ''}`],
         );
-        await this.mergeHanse(platform, platformLeadId, { analysisDoneAt: new Date().toISOString(), followUpAt: at.toISOString() });
+        await this.pushStage(platform, platformLeadId, 'ERGEBNIS_DA', { analysisDoneAt: new Date().toISOString(), followUpAt: at.toISOString() }, opts.actor, note || undefined);
         await this.event(platform, platformLeadId, 'HANSE_ANALYSIS_DONE', { followUpAt: at.toISOString(), note: note || null });
       });
       return { outcome, followUpAt: at.toISOString() };
@@ -338,6 +540,7 @@ export class HanseService {
     const sale = sold ? await this.cleanSale(opts.sale, true) : null;
     await runAsTenant(platform, async () => {
       if (sale) await this.mergeHanse(platform, platformLeadId, { sale });
+      await this.pushStage(platform, platformLeadId, sold ? 'VERKAUFT' : 'KEIN_INTERESSE', {}, opts.actor, note || undefined);
       await this.db.query(`UPDATE leads SET status = $3, updated_at = NOW() WHERE id = $1 AND tenant_id = $2`, [
         platformLeadId,
         platform,
@@ -373,6 +576,14 @@ export class HanseService {
     );
     await this.event(tenantId, leadId, 'PLATFORM_REVIEW', review);
     await this.syncCommission(tenantId, leadId, decision === 'SOLD');
+    if (decision === 'SOLD') await this.markSold(tenantId, leadId, actor);
+  }
+
+  /** Puts a confirmed sale into the lead's sales steps (once). */
+  async markSold(tenantId: string, leadId: string, actor?: { email?: string }) {
+    const r = await this.db.query(`SELECT project_id, extra_data->'hanse'->>'stage' AS stage FROM leads WHERE id = $1 AND tenant_id = $2`, [leadId, tenantId]);
+    if (r.rows[0]?.project_id !== HANSE_PROJECT_ID || r.rows[0]?.stage === 'VERKAUFT') return;
+    await this.pushStage(tenantId, leadId, 'VERKAUFT', {}, actor);
   }
 
   /** Books or removes the commission of a company's Hanse lead (paid commissions are never touched). */
@@ -412,6 +623,8 @@ export class HanseService {
       status: x.hanse?.commission?.status,
       bookedAt: x.hanse?.commission?.bookedAt,
       paidAt: x.hanse?.commission?.paidAt || null,
+      // payable once the customer's cancellation period has ended
+      payableFrom: widerrufEnds(x.hanse)?.toISOString() || null,
     }));
     const sum = (s: string) => items.filter((i) => i.status === s).reduce((a, i) => a + i.amount, 0);
     return { items, open: sum('OFFEN'), paid: sum('AUSGEZAHLT'), count: items.length };
@@ -426,6 +639,10 @@ export class HanseService {
                 COUNT(l.id) FILTER (WHERE l.extra_data->'hanse'->'commission'->>'status' = 'OFFEN')::int AS open_count,
                 COALESCE(SUM((l.extra_data->'hanse'->'commission'->>'amount')::numeric) FILTER (WHERE l.extra_data->'hanse'->'commission'->>'status' = 'OFFEN'), 0)::float AS open_eur,
                 COALESCE(SUM((l.extra_data->'hanse'->'commission'->>'amount')::numeric) FILTER (WHERE l.extra_data->'hanse'->'commission'->>'status' = 'AUSGEZAHLT'), 0)::float AS paid_eur,
+                COALESCE(SUM((l.extra_data->'hanse'->'commission'->>'amount')::numeric) FILTER (
+                  WHERE l.extra_data->'hanse'->'commission'->>'status' = 'OFFEN'
+                    AND COALESCE((l.extra_data->'hanse'->'sale'->>'soldAt')::timestamptz, (l.extra_data->'hanse'->'commission'->>'bookedAt')::timestamptz)
+                        <= NOW() - make_interval(days => ${WIDERRUF_DAYS})), 0)::float AS due_eur,
                 COUNT(l.id) FILTER (WHERE l.extra_data->'hanse'->>'mode' = 'HANDOVER')::int AS handed_over,
                 COUNT(l.id) FILTER (WHERE l.extra_data->'hanse'->>'mode' = 'SELF')::int AS self_calling
            FROM tenants t LEFT JOIN leads l ON l.tenant_id = t.id AND l.project_id = $1

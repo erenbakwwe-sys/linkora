@@ -588,12 +588,123 @@ function Revenue() {
 
 const PLATFORM_TENANT_ID = process.env.NEXT_PUBLIC_PLATFORM_TENANT_ID || '11111111-1111-1111-1111-111111111111';
 
+// ------------------------------------------------------------------ sales funnel
+
+function Funnel({ isPlatform }: { isPlatform: boolean }) {
+  const [days, setDays] = useState(90);
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    setD(null);
+    api(`/api/hanse/funnel?days=${days}`)
+      .then(setD)
+      .catch((e) => setErr(e.message));
+  }, [days]);
+  if (err) return <p className="text-sm text-rose-600">{err}</p>;
+  if (!d) return <SkeletonCard />;
+  const max = Math.max(1, ...d.steps.map((s: any) => s.count));
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10} %` : '–');
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {[30, 90, 365].map((n) => (
+          <button
+            key={n}
+            onClick={() => setDays(n)}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold ${days === n ? 'bg-sky-700 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}
+          >
+            Letzte {n} Tage
+          </button>
+        ))}
+        <span className="text-xs text-slate-400">
+          {isPlatform ? 'Eigene Leads, übergebene Leads und Firmen, die selbst nachtelefonieren.' : 'Leads, bei denen Sie selbst nachtelefonieren.'}
+        </span>
+      </div>
+      <div className={`${card} p-5`}>
+        <h2 className="font-bold text-slate-900 mb-3">Verkaufsweg</h2>
+        {d.total === 0 ? (
+          <p className="text-sm text-slate-500">Noch keine Hanse-Leads in diesem Zeitraum.</p>
+        ) : (
+          <div className="space-y-2">
+            {d.steps.map((s: any, i: number) => (
+              <div key={s.key} className="grid grid-cols-[170px_1fr_110px] items-center gap-3 text-sm">
+                <span className="text-slate-600">{s.label}</span>
+                <div className="h-6 rounded-md bg-slate-100 overflow-hidden">
+                  <div className="h-full bg-sky-600 rounded-md transition-all" style={{ width: `${(s.count / max) * 100}%` }} />
+                </div>
+                <span className="font-semibold text-slate-900 text-right">
+                  {s.count}
+                  {i > 0 && s.rate !== null && <span className="ml-1.5 text-xs font-normal text-slate-400">{s.rate} %</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {[
+          ['Verkauft', d.sold, 'text-slate-900'],
+          ['In Widerrufsfrist', d.inPeriod, 'text-amber-600'],
+          ['Widerrufen', `${d.widerruf} (${pct(d.widerruf, d.sold)})`, 'text-rose-600'],
+          ['Sicher verkauft', d.kept, 'text-emerald-600'],
+          ['Ratenkauf beantragt', d.klarna.requested, 'text-slate-900'],
+          ['Ratenkauf abgelehnt', `${d.klarna.declined} (${pct(d.klarna.declined, d.klarna.requested)})`, 'text-amber-600'],
+          ['Kein Interesse', d.noInterest, 'text-slate-500'],
+          ['In Bearbeitung', d.open, 'text-sky-700'],
+        ].map(([label, v, cls]) => (
+          <div key={label as string} className={`${card} p-4`}>
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className={`text-2xl font-bold ${cls}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+      {d.handedOver && d.handedOver.count > 0 && (
+        <p className="text-sm text-slate-600">
+          An Calendra übergeben: <strong>{d.handedOver.count}</strong> Leads, davon verkauft: <strong>{d.handedOver.sold}</strong>.
+        </p>
+      )}
+      {isPlatform && d.bySource?.length > 0 && (
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-500">
+              <tr>
+                <th className="text-left px-4 py-2">Quelle</th>
+                <th className="text-right px-4 py-2">Leads</th>
+                <th className="text-right px-4 py-2">Verkauft</th>
+                <th className="text-right px-4 py-2">Quote</th>
+                <th className="text-right px-4 py-2">Widerrufen</th>
+                <th className="text-right px-4 py-2">Sicher</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.bySource.map((r: any) => (
+                <tr key={r.source} className="border-t border-slate-100">
+                  <td className="px-4 py-2">{r.source}</td>
+                  <td className="px-4 py-2 text-right">{r.total}</td>
+                  <td className="px-4 py-2 text-right font-semibold">{r.sold}</td>
+                  <td className="px-4 py-2 text-right">{pct(r.sold, r.total)}</td>
+                  <td className="px-4 py-2 text-right text-rose-600">{r.widerruf}</td>
+                  <td className="px-4 py-2 text-right text-emerald-700">{r.kept}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-xs text-slate-400">
+        Provisionen werden nach Ablauf der 14-tägigen Widerrufsfrist fällig. Ein späterer Schritt zählt die früheren mit (z. B. ein Verkauf ohne erfasste Analyse).
+      </p>
+    </div>
+  );
+}
+
 export default function HansePage() {
   const { user, tenant } = useAuth();
   const isPlatform = (tenant?.id || user?.tenantId) === PLATFORM_TENANT_ID;
   const isAdmin = ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || ''));
   const tabs: [string, string][] = isPlatform
     ? [
+        ['funnel', 'Verkaufsweg'],
         ['calendar', 'Kalender'],
         ['advisors', 'Berater'],
         ...(isAdmin
@@ -606,6 +717,7 @@ export default function HansePage() {
           : []),
       ]
     : [
+        ['funnel', 'Verkaufsweg'],
         ['payouts', 'Gutschriften'],
         ['billing', 'Rechnungsdaten'],
       ];
@@ -623,8 +735,8 @@ export default function HansePage() {
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {isPlatform
-              ? 'Termine der kostenlosen Wasseranalyse, Berater, Filtermodelle, Umsatz und Gutschriften an die Partnerfirmen.'
-              : 'Gutschriften für Ihre Provisionen und die Rechnungsdaten Ihrer Firma.'}
+              ? 'Verkaufsweg, Termine der kostenlosen Wasseranalyse, Berater, Filtermodelle, Umsatz und Gutschriften an die Partnerfirmen.'
+              : 'Ihr Verkaufsweg, Gutschriften für Ihre Provisionen und die Rechnungsdaten Ihrer Firma.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
@@ -641,6 +753,7 @@ export default function HansePage() {
         </div>
         {needsMfa && <MfaRequiredNotice />}
         <div key={tab} className="tab-in space-y-5">
+        {tab === 'funnel' && <Funnel isPlatform={isPlatform} />}
         {tab === 'calendar' && <Calendar />}
         {tab === 'advisors' && <Advisors isAdmin={isAdmin} />}
         {tab === 'models' && <Models />}

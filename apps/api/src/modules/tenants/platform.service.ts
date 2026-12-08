@@ -256,7 +256,10 @@ export class PlatformService {
         );
         updated += r.rowCount || 0;
         // Hanse Wasserfilter: a confirmed sale books the company's commission (150 / 200 €)
-        if (this.hanse) await this.hanse.syncCommission(row.tenant_id, row.id, review.decision === 'SOLD');
+        if (this.hanse) {
+          await this.hanse.syncCommission(row.tenant_id, row.id, review.decision === 'SOLD');
+          if (review.decision === 'SOLD') await this.hanse.markSold(row.tenant_id, row.id, actor);
+        }
         await this.db
           .query(
             `INSERT INTO lead_events (lead_id, tenant_id, event_type, actor_type, payload)

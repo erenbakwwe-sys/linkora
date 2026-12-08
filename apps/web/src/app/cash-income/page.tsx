@@ -198,7 +198,11 @@ export default function CashIncomePage() {
                           Ausgezahlt {i.paidAt ? new Date(i.paidAt).toLocaleDateString('de-DE') : ''}
                         </span>
                       ) : (
-                        <span className="rounded px-2 py-0.5 bg-amber-100 text-amber-800 font-semibold">Offen</span>
+                        <span className="rounded px-2 py-0.5 bg-amber-100 text-amber-800 font-semibold">
+                          {i.payableFrom && Date.parse(i.payableFrom) > Date.now()
+                            ? `Widerrufsfrist bis ${new Date(i.payableFrom).toLocaleDateString('de-DE')}`
+                            : 'Fällig'}
+                        </span>
                       )}
                     </td>
                   </tr>

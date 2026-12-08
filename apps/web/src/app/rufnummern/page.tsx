@@ -5,6 +5,8 @@ import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
 import { useAuth } from '@/context/AuthContext';
+import { useI18n } from '@/context/I18nContext';
+import { Kind, REQ_TEXT, UI } from './requirementTexts';
 import { AlertCircle, PhoneCall, Save, Search, ShoppingCart, Trash2, X } from 'lucide-react';
 
 const eur = (n: number | null | undefined, digits = 2) =>
@@ -54,7 +56,10 @@ const input = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm';
 
 // ------------------------------------------------------------------ purchase dialog
 
-function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: string; onClose: () => void; onDone: (msg: string) => void }) {
+function PurchaseDialog({ number, type, areaCode, onClose, onDone }: { number: any; type: string; areaCode: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const { locale } = useI18n();
+  const lang = (['de', 'tr', 'en'].includes(locale) ? locale : 'de') as 'de' | 'tr' | 'en';
+  const ui = UI[lang];
   const [req, setReq] = useState<any>(null);
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [error, setError] = useState('');
@@ -66,7 +71,13 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
         const a: Record<string, any> = {};
         for (const f of d.fields) {
           if (f.type === 'address') a[f.id] = { ...d.saved.address };
-          if (f.type === 'textual') a[f.id] = d.saved.textual?.[f.id] || '';
+          if (f.kind === 'contact') {
+            const prev = String(d.saved.textual?.[f.id] || '');
+            const m = prev.match(/Contact: (.*?) \| Business: (.*?) \| Phone: (.*)$/);
+            a[f.id] = m
+              ? { name: m[1], business: m[2] === 'N/A' ? '' : m[2], phone: m[3] }
+              : { name: '', business: d.saved.address?.business_name || '', phone: '' };
+          } else if (f.type === 'textual') a[f.id] = d.saved.textual?.[f.id] || '';
         }
         setAnswers(a);
       })
@@ -75,21 +86,40 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
 
   const file = (id: string, f?: File | null) => {
     if (!f) return;
-    if (f.size > 5 * 1024 * 1024) return setError('Dokument zu groß (max. 5 MB).');
+    if (f.size > 5 * 1024 * 1024) return setError(ui.tooBig);
     const r = new FileReader();
     r.onload = () => setAnswers((a) => ({ ...a, [id]: { filename: f.name, base64: String(r.result).split(',')[1] || '' } }));
     r.readAsDataURL(f);
   };
 
+  const template = async () => {
+    const res = await fetch(`/api/telephony/shop/declaration?ndc=${encodeURIComponent(areaCode)}&number=${encodeURIComponent(number.phoneNumber)}`);
+    if (!res.ok) return setError(`HTTP ${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Erklaerung-Ortsbezug.pdf';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const buy = async () => {
     setBusy(true);
     setError('');
+    // contact details go to the carrier in its expected format
+    const payload: Record<string, any> = { ...answers };
+    for (const f of req?.fields || []) {
+      if (f.kind === 'contact') {
+        const c = answers[f.id] || {};
+        payload[f.id] = c.name && c.phone ? `Contact: ${c.name} | Business: ${c.business || 'N/A'} | Phone: ${c.phone}` : '';
+      }
+    }
     try {
-      const d = await api('/api/telephony/shop/purchase', 'POST', { phoneNumber: number.phoneNumber, type, answers });
+      const d = await api('/api/telephony/shop/purchase', 'POST', { phoneNumber: number.phoneNumber, type, answers: payload });
       onDone(
         d.status === 'ACTIVE'
           ? `${pretty(d.phoneNumber)} ist aktiv.`
-          : `${pretty(d.phoneNumber)} ist bestellt – der Anbieter prüft die Angaben (meist 1–3 Werktage).`,
+          : `${pretty(d.phoneNumber)} ist bestellt – die Angaben werden geprüft (meist 1–3 Werktage).`,
       );
     } catch (e: any) {
       setError(e.message);
@@ -98,6 +128,7 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
   };
 
   const total = Number(number.monthlyPriceEur || 0) + Number(number.setupPriceEur || 0);
+  const text = (f: any) => REQ_TEXT[(f.kind as Kind) || 'other']?.[lang] || REQ_TEXT.other[lang];
   return (
     <div className="modal-overlay fixed inset-0 z-[150] bg-slate-950/50 flex items-center justify-center p-4" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4">
@@ -115,37 +146,32 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
         </div>
         <div className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 text-sm space-y-1">
           <div className="flex justify-between">
-            <span>Monatlich</span>
+            <span>{ui.monthly}</span>
             <b>{eur(number.monthlyPriceEur)}</b>
           </div>
           {Number(number.setupPriceEur) > 0 && (
             <div className="flex justify-between">
-              <span>Einrichtung (einmalig)</span>
+              <span>{ui.setup}</span>
               <b>{eur(number.setupPriceEur)}</b>
             </div>
           )}
           <div className="flex justify-between border-t border-slate-200 pt-1">
-            <span>Jetzt vom Guthaben</span>
+            <span>{ui.now}</span>
             <b>{eur(total)}</b>
           </div>
         </div>
-        <p className="text-xs text-slate-500">
-          Die Bundesnetzagentur verlangt für deutsche Nummern Angaben zum Inhaber. Sie werden direkt an den Telefonanbieter übermittelt.
-        </p>
-        {!req && !error && <p className="text-sm text-slate-400">Angaben werden geladen…</p>}
+        <p className="text-xs text-slate-500">{ui.intro}</p>
+        {!req && !error && <p className="text-sm text-slate-400">{ui.loading}</p>}
         {req?.fields.map((f: any) => (
-          <div key={f.id} className="space-y-1">
-            <div className="text-xs font-semibold text-slate-700">{f.name}</div>
-            {f.description && <div className="text-[11px] text-slate-500">{f.description}</div>}
-            {f.type === 'address' && (
+          <div key={f.id} className="space-y-1.5 rounded-xl border border-slate-100 p-3">
+            <div className="text-sm font-semibold text-slate-800">{text(f).title}</div>
+            <div className="text-[11px] text-slate-500 leading-relaxed">{text(f).help}</div>
+            {f.kind === 'contact' && (
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  ['business_name', 'Firmenname', 2],
-                  ['first_name', 'Vorname (Inhaber/GF)', 1],
-                  ['last_name', 'Nachname', 1],
-                  ['street_address', 'Straße und Hausnummer', 2],
-                  ['postal_code', 'PLZ', 1],
-                  ['locality', 'Ort', 1],
+                  ['name', ui.name, 2],
+                  ['business', ui.business, 1],
+                  ['phone', ui.phone, 1],
                 ].map(([k, label, span]) => (
                   <input
                     key={k as string}
@@ -155,18 +181,47 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
                     className={`${input} ${span === 2 ? 'col-span-2' : ''}`}
                   />
                 ))}
-                {type === 'local' && <div className="col-span-2 text-[11px] text-amber-700">Für Ortsnetznummern muss die Adresse im Ortsnetz der Vorwahl liegen.</div>}
+              </div>
+            )}
+            {f.type === 'address' && (
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  ['business_name', ui.company, 2],
+                  ['first_name', ui.first, 1],
+                  ['last_name', ui.last, 1],
+                  ['street_address', ui.street, 2],
+                  ['postal_code', ui.zip, 1],
+                  ['locality', ui.city, 1],
+                ].map(([k, label, span]) => (
+                  <input
+                    key={k as string}
+                    placeholder={label as string}
+                    value={answers[f.id]?.[k as string] || ''}
+                    onChange={(e) => setAnswers({ ...answers, [f.id]: { ...answers[f.id], [k as string]: e.target.value } })}
+                    className={`${input} ${span === 2 ? 'col-span-2' : ''}`}
+                  />
+                ))}
+                {type === 'local' && <div className="col-span-2 text-[11px] text-amber-700">{ui.localHint}</div>}
               </div>
             )}
             {f.type === 'document' && (
-              <div>
-                <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => file(f.id, e.target.files?.[0])} className="text-sm" />
-                {answers[f.id]?.filename && <div className="text-[11px] text-emerald-700">{answers[f.id].filename}</div>}
-                {f.example && <div className="text-[11px] text-slate-400">z. B. {f.example}</div>}
+              <div className="space-y-1">
+                {f.kind === 'local_form' && (
+                  <button type="button" onClick={template} className="text-xs font-semibold text-sky-700 hover:underline">
+                    ↓ {ui.template}
+                  </button>
+                )}
+                <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => file(f.id, e.target.files?.[0])} className="block text-sm" />
+                {answers[f.id]?.filename && <div className="text-[11px] text-emerald-700">✓ {answers[f.id].filename}</div>}
+                {text(f).example && (
+                  <div className="text-[11px] text-slate-400">
+                    {ui.example} {text(f).example}
+                  </div>
+                )}
               </div>
             )}
-            {f.type === 'textual' && (
-              <input value={answers[f.id] || ''} placeholder={f.example || ''} onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })} className={input} />
+            {f.type === 'textual' && f.kind !== 'contact' && (
+              <input value={answers[f.id] || ''} placeholder={text(f).example || ''} onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })} className={input} />
             )}
           </div>
         ))}
@@ -177,10 +232,10 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
         )}
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="px-3 py-2 text-sm text-slate-500">
-            Abbrechen
+            {ui.cancel}
           </button>
           <button disabled={busy || !req} onClick={buy} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 text-sm font-semibold text-white">
-            <ShoppingCart className="w-4 h-4" /> {busy ? 'Wird bestellt…' : `Kostenpflichtig bestellen (${eur(total)})`}
+            <ShoppingCart className="w-4 h-4" /> {busy ? ui.ordering : `${ui.order} (${eur(total)})`}
           </button>
         </div>
       </div>
@@ -410,6 +465,7 @@ function Shop() {
         <PurchaseDialog
           number={buying}
           type={type}
+          areaCode={(customNdc.trim() || ndc).replace(/\D/g, '').replace(/^0+/, '')}
           onClose={() => setBuying(null)}
           onDone={(text) => {
             setBuying(null);

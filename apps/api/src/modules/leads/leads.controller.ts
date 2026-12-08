@@ -1,3 +1,4 @@
+import { PUBLIC_BASE_URL } from '../../common/services/site.js';
 import { Controller, Get, Post, Patch, Body, Param, Query, Headers, Req, BadRequestException, UseGuards, Optional } from '@nestjs/common';
 import { runAsSystem } from '../../common/services/request-context.js';
 import { LoginLimiter, attemptKey, clientIp as requestIp } from '../../common/security/login-limiter.js';
@@ -210,7 +211,7 @@ export class LeadsController {
       provenance: {
         source: 'LANDING_PAGE',
         campaignName: body.campaign || 'Website Organic',
-        landingPageUrl: body.landingPageUrl || 'https://linkora.io/',
+        landingPageUrl: body.landingPageUrl || `${PUBLIC_BASE_URL}/`,
         optInTimestamp: new Date().toISOString(),
         ipAddress: clientIp,
         consentChannel: 'ONLINE_FORM',
@@ -275,7 +276,7 @@ export class LeadsController {
     let testResult = null;
     if (sendTest === 'true' || sendTest === '1') {
       testResult = await this.telegramService.sendMessage(
-        '🔔 <b>Linkora & Calendra Test Bildirimi!</b>\n\nTelegram bildirim sistemi başarıyla bağlandı. calendra-group.online üzerinden ücretsiz test / başvuru formu doldurulduğunda tüm bilgiler anında buraya gelecektir.'
+        '🔔 <b>Linkora & Calendra Test Bildirimi!</b>\n\nTelegram bildirim sistemi başarıyla bağlandı. linkora-leads.com üzerinden ücretsiz test / başvuru formu doldurulduğunda tüm bilgiler anında buraya gelecektir.'
       );
     }
 

@@ -250,7 +250,7 @@ export default function ApiWebhooksPage() {
               </div>
 
               <button
-                onClick={() => handleCopyKey(`https://calendra-group.online/api/webhooks/vipcall`, 'webhook')}
+                onClick={() => handleCopyKey(`${window.location.origin}/api/webhooks/vipcall`, 'webhook')}
                 className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-xl flex items-center justify-center gap-1.5 transition shrink-0"
               >
                 {copiedKey === 'webhook' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Webhook className="w-3.5 h-3.5 text-cyan-400" />}

@@ -1,3 +1,4 @@
+import { PUBLIC_BASE_URL } from '../../common/services/site.js';
 import { Injectable, Logger, BadRequestException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
@@ -979,8 +980,8 @@ export class MarketplaceService {
       status: 'active',
       service: 'Linkora VIP Call Dialer Webhook Receiver',
       endpoints: {
-        primary: 'https://calendra-group.online/api/webhooks/vipcall',
-        alternate: 'https://calendra-group.online/vipcall/webhook',
+        primary: `${PUBLIC_BASE_URL}/api/webhooks/vipcall`,
+        alternate: `${PUBLIC_BASE_URL}/vipcall/webhook`,
       },
       acceptedMethod: 'POST',
       acceptedFormats: ['application/json'],

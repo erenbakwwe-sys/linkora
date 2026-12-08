@@ -36,7 +36,7 @@ export default function ImpressumPage() {
             <p>
               Telefon: +49 (0) 30 12345678<br />
               E-Mail: kontakt@linkora.io<br />
-              Website: https://linkora.io
+              Website: https://linkora-leads.com
             </p>
           </div>
 

@@ -4,18 +4,19 @@ import { HeaderNav } from '@/components/public/HeaderNav';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { ContactFormSection } from '@/components/public/ContactFormSection';
 import { Sun, CheckCircle2, ShieldCheck, Zap, ArrowRight } from 'lucide-react';
+import { SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Photovoltaik Leads kaufen & verkaufen | Vorqualifizierte Solar-Anfragen',
   description:
     'Exklusive und qualifizierte Photovoltaik Leads für Solarteure und Vertriebs-Teams in Deutschland. Mit vollständiger Eigentümerprüfung, Dachneigung & Speicher-Bedarf.',
   alternates: {
-    canonical: 'https://linkora.io/de/photovoltaik-leads',
+    canonical: `${SITE_URL}/de/photovoltaik-leads`,
   },
   openGraph: {
     title: 'Exklusive Photovoltaik Leads — Linkora Solar Marktplatz',
     description: 'Vorqualifizierte Hauseigentümer mit Interesse an Solaranlagen und Speichern.',
-    url: 'https://linkora.io/de/photovoltaik-leads',
+    url: `${SITE_URL}/de/photovoltaik-leads`,
     type: 'website',
   },
 };

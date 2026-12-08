@@ -1,3 +1,4 @@
+import { PUBLIC_BASE_URL } from './site.js';
 import { Injectable, Logger } from '@nestjs/common';
 
 @Injectable()
@@ -134,7 +135,7 @@ export class TelegramService {
     lines.push(
       `━━━━━━━━━━━━━━━━━━━━━━━━━`,
       `⏰ <b>Tarih:</b> ${timeStr}`,
-      `🌐 <b>Kaynak:</b> <a href="https://calendra-group.online">calendra-group.online</a>`,
+      `🌐 <b>Kaynak:</b> <a href="${PUBLIC_BASE_URL}">${PUBLIC_BASE_URL.replace(/^https?:\/\//, '')}</a>`,
       `🆔 <b>Lead ID:</b> <code>${leadId}</code>`
     );
 

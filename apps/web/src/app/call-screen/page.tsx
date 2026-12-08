@@ -90,7 +90,6 @@ export default function CallScreenPage() {
   // Wrap-up / Outcome Modal
   const [showOutcomeModal, setShowOutcomeModal] = useState(false);
   const [selectedOutcome, setSelectedOutcome] = useState('TERMIN_VEREINBART');
-  const [showSipModal, setShowSipModal] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, key: string) => {
@@ -193,9 +192,9 @@ export default function CallScreenPage() {
       setIsDialing(false);
       setIsOnCall(true);
       setCallDuration(0);
-      setAudioStatus(`● Aktif Görüşme: ${cleanNum} (Caller ID: +49 8131 7799867)`);
+      setAudioStatus(`● An Softphone übergeben: ${cleanNum}${user?.callerIdNumber ? ` (Anrufer-ID: ${user.callerIdNumber})` : ''}`);
       setCallsToday((prev) => prev + 1);
-      showToast(`📞 Arama başlatıldı: ${cleanNum} (MicroSIP / SIP Trunk)`);
+      showToast(`📞 An Softphone übergeben: ${cleanNum}`);
     }, 1000);
   };
 
@@ -536,13 +535,11 @@ export default function CallScreenPage() {
                   </button>
                   <div className="flex items-center justify-between text-[10px] text-slate-500 px-1 pt-0.5">
                     <span>Ses hattı: MicroSIP / SIP Trunk</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowSipModal(true)}
-                      className="text-blue-600 hover:underline font-semibold cursor-pointer"
-                    >
-                      Nasıl Kurulur?
-                    </button>
+                    {['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role)) && (
+                      <a href="/rufnummern" className="text-blue-600 hover:underline font-semibold">
+                        SIP-Zugang
+                      </a>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -620,49 +617,32 @@ export default function CallScreenPage() {
                 <span>Tontest</span>
               </button>
 
-              <button
-                onClick={() => showToast('Audio-Gerät: Standardmikrofon & Lautsprecher aktiv.')}
-                className="text-sky-600 hover:text-sky-800 flex items-center gap-1 font-semibold block"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Gerät wählen (Mikrofon/Lautsprecher)</span>
-              </button>
 
-              <button
-                onClick={() => {
-                  setAudioStatus('Verbindung zurückgesetzt.');
-                  showToast('WebRTC Audio-Stack neu kalibriert.');
-                }}
-                className="text-rose-600 hover:text-rose-800 flex items-center gap-1 font-semibold block"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Gibt es ein Problem? (Anruf reparieren)</span>
-              </button>
             </div>
 
-            {/* Info Card at bottom of left column */}
+            {/* Info Card at bottom of left column: how calls run (real data only) */}
             <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-3 text-[11px] text-slate-600 space-y-2">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="text-emerald-900 font-bold block">Telnyx WebRTC Aktif</span>
+                    <Headphones className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="text-emerald-900 font-bold block">Anrufe über Ihr Softphone</span>
                   </div>
                   <span className="text-emerald-700 font-mono font-bold text-xs block mt-0.5">
-                    Caller ID: +49 8131 7799867
+                    Anrufer-ID: {user?.callerIdNumber || '– noch keine Nummer zugewiesen –'}
                   </span>
                 </div>
-                <button
-                  onClick={() => setShowSipModal(true)}
-                  className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-emerald-300 text-emerald-800 rounded-lg font-bold text-[10px] shadow-2xs transition flex items-center gap-1 cursor-pointer"
-                >
-                  <Headphones className="w-3 h-3 text-emerald-600" />
-                  <span>Hat Detayları</span>
-                </button>
+                {['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role)) && (
+                  <a
+                    href="/rufnummern"
+                    className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-emerald-300 text-emerald-800 rounded-lg font-bold text-[10px] shadow-2xs transition flex items-center gap-1"
+                  >
+                    <Headphones className="w-3 h-3 text-emerald-600" />
+                    <span>SIP-Zugang & Nummern</span>
+                  </a>
+                )}
               </div>
-              <p className="text-[10px] text-slate-500">
-                Almanya aramaları tarayıcı üzerinden doğrudan yapılır.
-              </p>
+              <p className="text-[10px] text-slate-500">MicroSIP oder Zoiper mit dem SIP-Zugang Ihrer Firma einrichten; „Anrufen“ übergibt die Nummer an das Softphone.</p>
             </div>
           </div>
         </div>
@@ -1102,137 +1082,6 @@ export default function CallScreenPage() {
         </div>
       )}
 
-      {/* SIP Trunk & Softphone Config Modal */}
-      {showSipModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 modal-overlay">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full overflow-hidden text-slate-800">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600 font-bold">
-                  <Headphones className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-black text-sm text-slate-900">
-                    Telnyx WebRTC &amp; Hat Bağlantı Durumu
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Tarayıcı üzerinden doğrudan arama altyapısı
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowSipModal(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5 text-xs max-h-[80vh] overflow-y-auto">
-              {/* Active Status Banner */}
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-bold text-emerald-900 text-xs">
-                    Telnyx Bağlantısı ve Numara Başarıyla Bağlandı!
-                  </p>
-                  <p className="text-emerald-800 text-[11px] leading-relaxed">
-                    Almanya numaranız (<span className="font-mono font-bold">+49 8131 7799867</span>) giden aramalarda arayan numara (Caller ID) olarak kilitlendi. Temsilciler arama yaptığında müşterilerin telefonunda bu numara görünecektir.
-                  </p>
-                </div>
-              </div>
-
-              {/* Trunk Credentials Grid */}
-              <div className="space-y-2">
-                <p className="font-bold text-slate-900 text-xs">Hat ve Bağlantı Parametreleri</p>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Sağlayıcı (Provider)</span>
-                    <span className="font-mono font-bold text-slate-900 mt-0.5 block">Telnyx WebRTC Cloud</span>
-                  </div>
-
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Bağlantı Adı (Connection)</span>
-                    <span className="font-mono font-bold text-slate-900 mt-0.5 block">Calendra Web</span>
-                  </div>
-
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Connection ID</span>
-                    <div className="flex items-center justify-between mt-0.5">
-                      <span className="font-mono font-bold text-slate-900 truncate mr-1">3087410408517010553</span>
-                      <button
-                        onClick={() => copyToClipboard('3087410408517010553', 'conn')}
-                        className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {copiedKey === 'conn' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Arayan Numara (Caller ID)</span>
-                    <div className="flex items-center justify-between mt-0.5">
-                      <span className="font-mono font-bold text-emerald-600">+49 8131 7799867</span>
-                      <button
-                        onClick={() => copyToClipboard('+4981317799867', 'did')}
-                        className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                      >
-                        {copiedKey === 'did' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Hedef Ülke İzni</span>
-                    <span className="font-mono font-bold text-slate-900 mt-0.5 block">Germany (+49) Whitelisted</span>
-                  </div>
-
-                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <span className="text-slate-400 block text-[10px]">Ses İletimi (Transport)</span>
-                    <span className="font-mono font-bold text-slate-900 mt-0.5 block">WebRTC / TLS / SRTP</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Balance Activation Notice */}
-              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-bold text-emerald-900 text-xs">
-                    Hat ve Bakiye Aktif (Kullanıma Hazır)
-                  </p>
-                  <p className="text-emerald-800 text-[11px] leading-relaxed">
-                    Telnyx hesabınıza bakiye başarıyla yüklendi. Artık Almanya (<span className="font-mono font-bold">+49...</span>) numaralarını temsilcileriniz hiçbir program kurmadan doğrudan tarayıcı üzerinden arayabilir.
-                  </p>
-                  <div className="pt-2 flex items-center gap-2 flex-wrap">
-                    <a
-                      href="https://webrtc.telnyx.com"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition"
-                    >
-                      <Headphones className="w-3.5 h-3.5" />
-                      <span>Telnyx Web Phone&apos;u Aç</span>
-                    </a>
-                    <span className="text-[10px] text-emerald-700 font-mono">
-                      Kullanıcı: usererenbal8505739498 | Şifre: SORNx8z!t6vd
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end pt-2">
-                <button
-                  onClick={() => setShowSipModal(false)}
-                  className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold cursor-pointer"
-                >
-                  Tamam, Harika
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -63,15 +63,12 @@ export class DialerService {
     if (isTelnyx) {
       return {
         provider: 'TELNYX',
-        accountName: 'Calendra Web (Telnyx WebRTC)',
-        connectionId: process.env.TELNYX_CONNECTION_ID || '3087410408517010553',
-        sipServer: 'sip.telnyx.com',
+        accountName: 'Calendra SIP',
+        sipServer: process.env.SIP_SERVER_HOST || 'sip.telnyx.com',
         sipPort: 5060,
-        username: 'usererenbal8505739498',
-        callerId: process.env.GITASIS_CALLER_ID || '+4981317799867',
-        callerIdFormatted: '+49 8131 7799867',
-        transport: 'TLS / WSS / UDP',
-        webrtcGateway: 'wss://rtc.telnyx.com',
+        callerId: process.env.GITASIS_CALLER_ID || '',
+        callerIdFormatted: process.env.GITASIS_CALLER_ID || '',
+        transport: 'TLS / UDP',
         codecs: ['Opus', 'G.711 (Alaw)', 'G.722'],
         outboundDialFormat: '+[ülke kodu][numara] (Örn: +491718923019)',
         destinationWhitelist: ['Germany (+49)'],
@@ -91,8 +88,8 @@ export class DialerService {
       username: sipUser,
       password: sipPass,
       realm: process.env.GITASIS_SIP_REALM || sipHost,
-      callerId: process.env.GITASIS_CALLER_ID || '4981317799867',
-      callerIdFormatted: '+49 8131 7799867',
+      callerId: process.env.GITASIS_CALLER_ID || '',
+      callerIdFormatted: process.env.GITASIS_CALLER_ID || '',
       transport: 'UDP',
       srtp: false,
       codecs: ['G.711 (Alaw)', 'G.711 (Ulaw)'],
@@ -119,7 +116,7 @@ export class DialerService {
     tenantId: string,
     leadId: string,
     agentId: string,
-    callerNumber: string = process.env.GITASIS_CALLER_ID || '+4981317799867'
+    callerNumber: string = process.env.GITASIS_CALLER_ID || ''
   ): Promise<ActiveCallDto> {
     // 1. Compliance Hard Stop Check (Consent proof & DNC suppression)
     const eligibility = await this.leadsService.canDial(tenantId, leadId);

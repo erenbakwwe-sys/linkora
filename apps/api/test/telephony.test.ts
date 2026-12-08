@@ -107,3 +107,15 @@ describe('Regulator requirements in our own words', () => {
     expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
   });
 });
+
+describe('Carrier call records', () => {
+  const { parseCdr } = require('../src/modules/telephony/telephony-sip.service.js');
+  it('reads the fields under their different names', () => {
+    expect(parseCdr({ id: 'c1', connection_id: '99', direction: 'outbound', cli: '+4940111', cld: '+491701234567', call_sec: 61, billed_sec: 120, cost: '0.012', currency: 'USD', started_at: '2026-12-08T10:00:00Z' })).toMatchObject({
+      id: 'c1', connectionId: '99', outbound: true, from: '+4940111', to: '+491701234567', seconds: 61, billedSeconds: 120, cost: 0.012, currency: 'USD',
+    });
+    // without billed seconds: full minutes
+    expect(parseCdr({ uuid: 'c2', connection_id: 7, direction: 'inbound', from: 'a', to: 'b', duration_sec: 61 })).toMatchObject({ outbound: false, billedSeconds: 120 });
+    expect(parseCdr({ id: 'x' })).toBeNull();
+  });
+});

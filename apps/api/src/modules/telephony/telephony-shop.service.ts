@@ -23,6 +23,10 @@ export interface TelephonySettings {
   minuteCost: { landline: number | null; mobile: number | null };
   /** Telnyx bills in USD: EUR per USD for the margin report */
   eurPerUsd: number | null;
+  /** SIP accesses are switched off when balance + credit falls below this (EUR) */
+  blockBelowEur: number;
+  /** Carrier profile for outbound calls (Germany only), created on first use */
+  outboundProfileId: string | null;
 }
 
 export const DEFAULT_SETTINGS: TelephonySettings = {
@@ -32,6 +36,8 @@ export const DEFAULT_SETTINGS: TelephonySettings = {
   minuteSell: { landline: null, mobile: null },
   minuteCost: { landline: null, mobile: null },
   eurPerUsd: null,
+  blockBelowEur: 0,
+  outboundProfileId: null,
 };
 
 const money = (v: any, max = 1000): number | null => {
@@ -54,6 +60,12 @@ export function cleanSettings(input: any, current: TelephonySettings = DEFAULT_S
     if (input?.minuteCost?.[k] !== undefined) s.minuteCost[k] = money(input.minuteCost[k], 5);
   }
   if (input?.eurPerUsd !== undefined) s.eurPerUsd = money(input.eurPerUsd, 10);
+  if (input?.blockBelowEur !== undefined) {
+    const n = Number(String(input.blockBelowEur).replace(',', '.'));
+    if (!Number.isFinite(n) || n < -10000 || n > 10000) throw new BadRequestException('Ungültige Sperrgrenze.');
+    s.blockBelowEur = r4(n);
+  }
+  if (input?.outboundProfileId !== undefined) s.outboundProfileId = input.outboundProfileId ? String(input.outboundProfileId).slice(0, 80) : null;
   return s;
 }
 
@@ -157,7 +169,13 @@ export class TelephonyShopService {
     return this.pricesFor(tenantId);
   }
 
-  private async client(): Promise<TelnyxClient> {
+  /** Carrier connection of the company's SIP access, if it has one. */
+  private async companyConnection(tenantId: string): Promise<string | null> {
+    const r = await runAsSystem(() => this.db.query(`SELECT provider_connection_id FROM sip_accounts WHERE tenant_id = $1`, [tenantId])).catch(() => null);
+    return r?.rows[0]?.provider_connection_id || null;
+  }
+
+  async client(): Promise<TelnyxClient> {
     // the platform's access data, read for any company (row-level security would hide it)
     const creds = await runAsSystem(() => this.integrations.telnyx(getPlatformTenantId()));
     if (!creds) throw new BadRequestException('Der Nummernshop ist noch nicht eingerichtet.');
@@ -334,7 +352,8 @@ export class TelephonyShopService {
       const order = unwrap(
         await telnyx.createNumberOrder({
           phone_numbers: [{ phone_number: e164, ...(groupId ? { requirement_group_id: groupId } : {}) }],
-          ...(telnyx.connectionId ? { connection_id: telnyx.connectionId } : {}),
+          // the company's own SIP access when it has one, otherwise the platform connection
+          ...((await this.companyConnection(tenantId)) || telnyx.connectionId ? { connection_id: (await this.companyConnection(tenantId)) || telnyx.connectionId } : {}),
           customer_reference: tenantId,
         }),
       );

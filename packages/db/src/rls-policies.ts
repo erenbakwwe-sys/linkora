@@ -445,4 +445,28 @@ BEGIN
     END IF;
 END;
 $la2$;
+-- SIP access per company on the platform's carrier account (calls are billed from the wallet)
+CREATE TABLE IF NOT EXISTS sip_accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL UNIQUE REFERENCES tenants(id) ON DELETE CASCADE,
+    provider VARCHAR(20) NOT NULL DEFAULT 'telnyx',
+    provider_connection_id VARCHAR(80) NOT NULL,
+    user_name VARCHAR(64) NOT NULL,
+    password_enc TEXT NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT true,
+    blocked_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sip_accounts_connection ON sip_accounts(provider_connection_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_calls_provider_record ON calls(telephony_provider, provider_call_id) WHERE provider_call_id IS NOT NULL AND telephony_provider = 'TELNYX_SIP';
+DO $sip$
+BEGIN
+    ALTER TABLE sip_accounts ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE sip_accounts FORCE ROW LEVEL SECURITY;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'sip_accounts' AND policyname = 'sip_accounts_tenant_isolation') THEN
+        CREATE POLICY sip_accounts_tenant_isolation ON sip_accounts FOR ALL USING (app.is_accessible_tenant(tenant_id));
+    END IF;
+END;
+$sip$;
 `;

@@ -94,6 +94,37 @@ export class TelnyxClient {
     return this.request<{ data?: any[] }>('GET', '/phone_numbers', { query: { 'filter[phone_number]': e164 } });
   }
 
+  createOutboundProfile(name: string) {
+    return this.request<{ data?: any }>('POST', '/outbound_voice_profiles', {
+      body: { name, whitelisted_destinations: ['DE'], traffic_type: 'conversational', service_plan: 'global', enabled: true },
+    });
+  }
+
+  createCredentialConnection(body: Record<string, any>) {
+    return this.request<{ data?: any }>('POST', '/credential_connections', { body });
+  }
+
+  updateCredentialConnection(id: string, body: Record<string, any>) {
+    return this.request<{ data?: any }>('PATCH', `/credential_connections/${encodeURIComponent(id)}`, { body });
+  }
+
+  /** Moves a phone number to a connection (calls from / to it run over that connection). */
+  updatePhoneNumber(id: string, body: Record<string, any>) {
+    return this.request<{ data?: any }>('PATCH', `/phone_numbers/${encodeURIComponent(id)}`, { body });
+  }
+
+  /** Call detail records of SIP trunking (authoritative duration and cost per call). */
+  sipCallRecords(page = 1, dateRange = 'this_month') {
+    return this.request<{ data?: any[]; meta?: any }>('GET', '/detail_records', {
+      query: {
+        'filter[record_type]': 'sip-trunking',
+        'filter[date_range]': dateRange,
+        'page[number]': page,
+        'page[size]': 100,
+      },
+    });
+  }
+
   releaseNumber(id: string) {
     return this.request<any>('DELETE', `/phone_numbers/${encodeURIComponent(id)}`);
   }

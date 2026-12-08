@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { TelephonySipService } from '../telephony/telephony-sip.service.js';
 import { randomInt } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { TelegramService } from '../../common/services/telegram.service.js';
@@ -60,7 +61,13 @@ export class FinancesService {
   constructor(
     private readonly db: DatabaseService,
     private readonly telegramService: TelegramService,
+    @Optional() private readonly sip?: TelephonySipService,
   ) {}
+
+  /** After money came in: switch a blocked SIP access on again (never blocks the top-up). */
+  private async reopenSip(tenantId: string) {
+    await this.sip?.enforce(tenantId).catch((e: any) => this.logger.warn(`SIP-Freigabe: ${e?.message}`));
+  }
 
   private get useDb() {
     return isDatabaseConfigured();
@@ -395,14 +402,20 @@ export class FinancesService {
   /** Platform: approve or reject a request of any company. */
   public async decideTopupRequest(requestId: string, approve: boolean, approvedBy?: string) {
     const tenantId = await this.topupTenant(requestId);
-    if (approve) return runAsTenant(tenantId, () => this.approveTopupRequest(tenantId, requestId, approvedBy));
+    if (approve) {
+      const res = await runAsTenant(tenantId, () => this.approveTopupRequest(tenantId, requestId, approvedBy));
+      await this.reopenSip(tenantId);
+      return res;
+    }
     return runAsTenant(tenantId, () => this.rejectTopupRequest(tenantId, requestId));
   }
 
   /** Platform: credit a company's wallet (e.g. after a payment outside the request flow). */
   public async platformTopUp(tenantId: string, amount: number, actorId?: string) {
     if (!isUuid(tenantId)) throw new NotFoundException('Firma nicht gefunden.');
-    return runAsTenant(tenantId, () => this.topUpWallet(tenantId, amount, actorId));
+    const res = await runAsTenant(tenantId, () => this.topUpWallet(tenantId, amount, actorId));
+    await this.reopenSip(tenantId);
+    return res;
   }
 
   public async rejectTopupRequest(tenantId: string, requestId: string): Promise<TopupRequest> {

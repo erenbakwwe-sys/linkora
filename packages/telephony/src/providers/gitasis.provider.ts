@@ -17,7 +17,7 @@ export interface GitasisSipConfig {
   sipUser: string; // 'calendra'
   sipPass: string; // from GITASIS_SIP_PASS
   realm: string;
-  callerId: string; // '4981317799867'
+  callerId: string; // e.g. '49301234567'
   transport: 'UDP' | 'TCP';
   codecs: string[]; // ['G.711 Alaw', 'G.711 Ulaw']
 }
@@ -33,7 +33,7 @@ export class GitasisProvider implements TelephonyProvider {
       sipUser: config?.sipUser || process.env.GITASIS_SIP_USER || 'calendra',
       sipPass: config?.sipPass || process.env.GITASIS_SIP_PASS || '',
       realm: config?.realm || process.env.GITASIS_SIP_REALM || process.env.GITASIS_SIP_HOST || '',
-      callerId: config?.callerId || process.env.GITASIS_CALLER_ID || '4981317799867',
+      callerId: config?.callerId || process.env.GITASIS_CALLER_ID || '',
       transport: (config?.transport || process.env.GITASIS_TRANSPORT || 'UDP') as 'UDP' | 'TCP',
       codecs: ['G.711 (Alaw)', 'G.711 (Ulaw)'],
     };

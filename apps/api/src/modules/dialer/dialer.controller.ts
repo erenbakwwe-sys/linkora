@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Put, Body, Param, Query, BadRequestException } from '@nestjs/common';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
+import { Controller, Get, Post, Patch, Put, Body, Param, Query, BadRequestException, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
 import { DialerService } from './dialer.service.js';
@@ -111,6 +112,10 @@ export class DialerController {
     return this.agentStateService.getActiveAgents(tId);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
+
   @Post('supervise')
   @ApiOperation({ summary: 'Supervisor live actions: LISTEN, WHISPER, BARGE' })
   async supervise(
@@ -150,12 +155,18 @@ export class CampaignsController {
     return this.campaignsService.getManagementData(tId);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
+
   @Post('set-count')
   @ApiOperation({ summary: 'Set total number of visible campaigns' })
   async setCampaignCount(@Body('count') count: number, @CurrentTenant() tenantId: string) {
     return this.campaignsService.setCampaignCount(count, tenantId);
   }
 
+  @UseGuards(RolesGuard)
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
   @Post()
   @ApiOperation({ summary: 'Create a dialer campaign for a project' })
   async createCampaign(@Body() body: any, @CurrentTenant() tenantId: string) {
@@ -176,6 +187,10 @@ export class CampaignsController {
     return this.campaignsService.getCampaign(tId, id);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
+
   @Put(':id')
   @ApiOperation({ summary: 'Update management campaign details (name, active, tempo, teams)' })
   async saveManagementCampaign(
@@ -185,6 +200,10 @@ export class CampaignsController {
     return this.campaignsService.saveManagementCampaign(id, body);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
+
   @Post(':id/data-package')
   @ApiOperation({ summary: 'Add a new data package to campaign' })
   async addDataPackage(
@@ -193,6 +212,10 @@ export class CampaignsController {
   ) {
     return this.campaignsService.addDataPackage(id, name);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Patch(':id/tempo')
   @ApiOperation({ summary: 'Update Tempo slider (1-10) live on running campaign' })
@@ -204,6 +227,10 @@ export class CampaignsController {
     const tId = tenantId;
     return this.campaignsService.updateTempo(tId, id, tempo);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Patch(':id/status')
   @ApiOperation({ summary: 'Update campaign status (ACTIVE, PAUSED, STOPPED)' })
@@ -228,6 +255,10 @@ export class AutoDialController {
     const tId = tenantId;
     return this.autoDialService.getSettings(tId);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Put('settings')
   @ApiOperation({ summary: 'Update auto-call settings' })

@@ -127,7 +127,9 @@
         "light": "açık: 0–5 Dk",
         "medium": "orta: 5–10 Dk",
         "dark": "koyu: 10+ Dk"
-      }
+      },
+      "empty_title": "Şu an kimse bağlı değil",
+      "empty_text": "Bir çalışan hatta bağlandığında burada durumu ve süresiyle canlı görünür."
     }
   }
 }

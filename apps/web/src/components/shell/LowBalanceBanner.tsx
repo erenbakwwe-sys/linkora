@@ -12,7 +12,9 @@ export const LowBalanceBanner: React.FC = () => {
   const router = useRouter();
 
   const isAgent = user?.mode === 'AGENT' || user?.role === 'Agent' || user?.role === 'AGENT';
-  if (isAgent || isBannerDismissed || !tenant?.lowBalanceWarning) {
+  // the platform company pays nothing from its own wallet: no warning there
+  const isPlatform = (tenant?.id || user?.tenantId) === (process.env.NEXT_PUBLIC_PLATFORM_TENANT_ID || '11111111-1111-1111-1111-111111111111');
+  if (isAgent || isPlatform || isBannerDismissed || !tenant?.lowBalanceWarning) {
     return null;
   }
 

@@ -127,7 +127,9 @@
         "light": "hell: 0–5 Min",
         "medium": "mittel: 5–10 Min",
         "dark": "dunkel: 10+ Min"
-      }
+      },
+      "empty_title": "Gerade ist niemand angemeldet",
+      "empty_text": "Sobald sich ein Mitarbeiter in die Leitung einwählt, erscheint er hier live mit Status und Dauer."
     }
   }
 }

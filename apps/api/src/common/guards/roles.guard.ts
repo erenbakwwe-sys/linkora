@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { isPlatformTenant } from '../security/secrets.js';
 
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
@@ -29,5 +30,14 @@ export class RolesGuard implements CanActivate {
     }
 
     return requiredRoles.includes(user.role);
+  }
+}
+
+/** Only administrators of the platform company (e.g. test and maintenance endpoints). */
+@Injectable()
+export class PlatformAdminGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const { user } = context.switchToHttp().getRequest();
+    return !!user && isPlatformTenant(user.tenantId) && ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user.role));
   }
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { AppShell } from '@/components/shell/AppShell';
 import {
   Wallet,
@@ -38,7 +39,13 @@ interface TopupRequest {
   approvedBy?: string;
 }
 
+const PLATFORM_TENANT_ID = process.env.NEXT_PUBLIC_PLATFORM_TENANT_ID || '11111111-1111-1111-1111-111111111111';
+
 export default function BalanceCostsPage() {
+  const { user, tenant } = useAuth();
+  // only the platform operator credits wallets; companies just report their transfer
+  const isPlatformAdmin =
+    (tenant?.id || user?.tenantId) === PLATFORM_TENANT_ID && ['COMPANY_ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || ''));
   const [balanceData, setBalanceData] = useState<any>(null);
   const [topupRequests, setTopupRequests] = useState<TopupRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -145,23 +152,22 @@ export default function BalanceCostsPage() {
     }
   };
 
-  // Admin instant approve action
-  const handleApproveRequest = async (requestId: string) => {
+  // Platform: approve / reject a company's transfer
+  const handleDecision = async (requestId: string, approve: boolean) => {
+    if (!approve && !window.confirm('Talebi reddetmek istiyor musunuz?')) return;
     try {
-      const res = await fetch(`/api/finances/topup-requests/${requestId}/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approvedBy: 'Taha Eren Bal' }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setBalanceData(data.balance);
-        setSuccessMsg(`Talep onaylandı! +€${data.request.amountEur} cüzdan bakiyesine yüklendi.`);
-        fetchTopupRequests();
-        setTimeout(() => setSuccessMsg(null), 4000);
+      const res = await fetch(`/api/finances/topup-requests/${requestId}/${approve ? 'approve' : 'reject'}`, { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(data?.message || `HTTP ${res.status}`);
+        return;
       }
+      setSuccessMsg(approve ? `Talep onaylandı! +€${data.request.amountEur} firmanın bakiyesine yüklendi.` : 'Talep reddedildi.');
+      fetchTopupRequests();
+      fetchBalance();
+      setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err) {
-      console.error('Approve failed:', err);
+      console.error('Decision failed:', err);
     }
   };
 
@@ -313,13 +319,13 @@ export default function BalanceCostsPage() {
                   <th className="py-3 px-4">Banka & Alıcı</th>
                   <th className="py-3 px-4">Tarih</th>
                   <th className="py-3 px-4">Durum</th>
-                  <th className="py-3 px-4 text-right">İşlem (Admin)</th>
+                  {isPlatformAdmin && <th className="py-3 px-4 text-right">İşlem</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700 stagger-items">
                 {topupRequests.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={isPlatformAdmin ? 7 : 6} className="py-8 text-center text-slate-400">
                       Henüz kayıtlı bir havale bildirimi bulunmuyor.
                     </td>
                   </tr>
@@ -330,6 +336,7 @@ export default function BalanceCostsPage() {
                         {req.referenceCode}
                       </td>
                       <td className="py-3.5 px-4 font-medium">
+                        {(req as any).company && <span className="block text-[11px] font-bold text-sky-700">{(req as any).company}</span>}
                         {req.senderName}
                         {req.notes && (
                           <span className="block text-[11px] text-slate-400 italic mt-0.5 truncate max-w-xs">
@@ -371,20 +378,28 @@ export default function BalanceCostsPage() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        {req.status === 'PENDING' ? (
-                          <button
-                            onClick={() => handleApproveRequest(req.id)}
-                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg shadow-2xs transition cursor-pointer"
-                          >
-                            Onayla & Bakiyeyi Yükle
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">
-                            {req.approvedBy ? `Onaylayan: ${req.approvedBy}` : '-'}
-                          </span>
-                        )}
-                      </td>
+                      {isPlatformAdmin && (
+                        <td className="py-3.5 px-4 text-right">
+                          {req.status === 'PENDING' ? (
+                            <span className="inline-flex gap-1.5">
+                              <button
+                                onClick={() => handleDecision(req.id, true)}
+                                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg shadow-2xs transition cursor-pointer"
+                              >
+                                Onayla & Yükle
+                              </button>
+                              <button
+                                onClick={() => handleDecision(req.id, false)}
+                                className="px-2.5 py-1 border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold text-[11px] rounded-lg transition cursor-pointer"
+                              >
+                                Reddet
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">{req.approvedBy ? `Onaylayan: ${req.approvedBy}` : '-'}</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}

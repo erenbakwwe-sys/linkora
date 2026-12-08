@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonCard, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
@@ -57,7 +58,7 @@ function BillingForm({ url, title, hint, canEdit = true }: { url: string; title:
       })
       .catch((e) => setMsg({ ok: false, text: e.message }));
   }, [url]);
-  if (!b) return <div className={`${card} p-5 text-sm text-slate-400`}>{msg?.text || 'Wird geladen…'}</div>;
+  if (!b) return msg ? <div className={`${card} p-5 text-sm text-rose-600`}>{msg.text}</div> : <SkeletonCard lines={5} />;
   const f = (k: string, label: string, ph = '') => (
     <label className="text-xs font-semibold text-slate-600 space-y-1">
       <span>{label}</span>
@@ -105,7 +106,7 @@ function BillingForm({ url, title, hint, canEdit = true }: { url: string; title:
             <Save className="w-4 h-4" /> Speichern
           </button>
         )}
-        {msg && <span className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{msg.text}</span>}
+        {msg && <span className={`notice-in text-sm ${msg.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{msg.text}</span>}
       </div>
     </form>
   );
@@ -142,6 +143,7 @@ function Payouts({ url, showCompany }: { url: string; showCompany?: boolean }) {
               <td colSpan={8} className="px-4 py-4 text-rose-600">{err}</td>
             </tr>
           )}
+          {!rows && !err && <SkeletonRows rows={3} cols={showCompany ? 8 : 7} />}
           {rows?.length === 0 && (
             <tr>
               <td colSpan={8} className="px-4 py-6 text-center text-slate-400">Noch keine Gutschriften.</td>
@@ -214,6 +216,7 @@ function Calendar() {
         {data && !data.smsConfigured && <span className="ml-auto text-xs text-slate-400">SMS-Versand nicht eingerichtet</span>}
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
+      {!data && !err && <SkeletonCard lines={4} />}
       {data && data.advisors.length === 0 && <p className="text-sm text-slate-500">Noch keine Berater angelegt (Reiter „Berater“).</p>}
       {data && data.advisors.length > 0 && (
         <div className={`${card} overflow-x-auto`}>
@@ -527,22 +530,23 @@ function Revenue() {
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border border-slate-200 px-2 py-1" />
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
+      {!d && !err && <SkeletonCard lines={3} />}
       {d && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 stagger-items">
             {[
               ['Verkäufe', String(d.totals.count)],
               ['Umsatz brutto', eur(d.totals.revenue)],
               ['Ø Verkaufspreis', eur(d.totals.avg)],
             ].map(([k, v]) => (
-              <div key={k} className={`${card} p-4`}>
+              <div key={k} className={`${card} card-hover p-4`}>
                 <div className="text-xs text-slate-500">{k}</div>
                 <div className="text-2xl font-black text-slate-900 tabular-nums">{v}</div>
               </div>
             ))}
           </div>
           {d.withoutDetails > 0 && <p className="text-xs text-amber-700">{d.withoutDetails} Verkäufe ohne Modell/Preis (vor dieser Funktion erfasst) sind nur in der Anzahl enthalten.</p>}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 stagger-items">
             <Group title="Je Monat" rows={d.byMonth} />
             <Group title="Je Filtermodell" rows={d.byModel} />
             <Group title="Je Quelle" rows={d.bySource} />
@@ -636,6 +640,7 @@ export default function HansePage() {
           ))}
         </div>
         {needsMfa && <MfaRequiredNotice />}
+        <div key={tab} className="tab-in space-y-5">
         {tab === 'calendar' && <Calendar />}
         {tab === 'advisors' && <Advisors isAdmin={isAdmin} />}
         {tab === 'models' && <Models />}
@@ -668,6 +673,7 @@ export default function HansePage() {
             <Check className="w-3.5 h-3.5" /> Offene Provisionen sehen Sie unter „Kasa / Einnahmen“.
           </p>
         )}
+        </div>
       </div>
     </AppShell>
   );

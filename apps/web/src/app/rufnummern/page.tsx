@@ -1,5 +1,6 @@
 'use client';
 
+import { SkeletonCard, SkeletonRows } from '@/components/ui/Skeleton';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
 import { MfaRequiredNotice } from '@/components/shell/MfaRequiredNotice';
@@ -98,7 +99,7 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
 
   const total = Number(number.monthlyPriceEur || 0) + Number(number.setupPriceEur || 0);
   return (
-    <div className="fixed inset-0 z-[150] bg-slate-950/50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="modal-overlay fixed inset-0 z-[150] bg-slate-950/50 flex items-center justify-center p-4" onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4">
         <div className="flex items-start justify-between">
           <div>
@@ -191,7 +192,7 @@ function PurchaseDialog({ number, type, onClose, onDone }: { number: any; type: 
 
 function Shop() {
   const [prices, setPrices] = useState<any>(null);
-  const [numbers, setNumbers] = useState<any[]>([]);
+  const [numbers, setNumbers] = useState<any[] | null>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [type, setType] = useState('local');
   const [ndc, setNdc] = useState('30');
@@ -256,14 +257,14 @@ function Shop() {
   return (
     <div className="space-y-5">
       {prices && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 stagger-items">
           {[
             ['Rufnummer / Monat', prices.numberMonthlyEur === null ? 'noch kein Preis' : eur(prices.numberMonthlyEur)],
             ['Einrichtung', eur(prices.numberSetupEur)],
             ['Minute Festnetz', ct(prices.minute?.landline)],
             ['Minute Mobilfunk', ct(prices.minute?.mobile)],
           ].map(([k, v]) => (
-            <div key={k} className={`${card} p-4`}>
+            <div key={k} className={`${card} card-hover p-4`}>
               <div className="text-xs text-slate-500">{k}</div>
               <div className="text-xl font-black text-slate-900">{v}</div>
             </div>
@@ -271,7 +272,7 @@ function Shop() {
         </div>
       )}
       {msg && (
-        <div className={`text-sm rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200'}`}>{msg.text}</div>
+        <div className={`notice-in text-sm rounded-lg px-3 py-2 border ${msg.ok ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200'}`}>{msg.text}</div>
       )}
 
       <div className={`${card} overflow-x-auto`}>
@@ -288,12 +289,13 @@ function Shop() {
             </tr>
           </thead>
           <tbody>
-            {numbers.length === 0 && (
+            {numbers === null && <SkeletonRows rows={2} cols={6} />}
+            {numbers?.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-6 text-center text-slate-400">Noch keine eigenen Nummern – unten eine aussuchen.</td>
               </tr>
             )}
-            {numbers.map((n) => (
+            {numbers?.map((n) => (
               <tr key={n.id} className="border-t border-slate-100">
                 <td className="px-4 py-2">
                   <div className="font-semibold font-mono">{pretty(n.phoneNumber)}</div>
@@ -303,7 +305,10 @@ function Shop() {
                   </div>
                 </td>
                 <td className="px-4 py-2">
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS[n.status]?.[1] || ''}`}>{STATUS[n.status]?.[0] || n.status}</span>
+                  <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full ${STATUS[n.status]?.[1] || ''}`}>
+                    {n.status === 'PENDING' && <span className="soft-ping w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                    {STATUS[n.status]?.[0] || n.status}
+                  </span>
                   {n.statusDetail && <div className="text-[11px] text-slate-500 mt-0.5">{n.statusDetail}</div>}
                 </td>
                 <td className="px-4 py-2">
@@ -378,9 +383,9 @@ function Shop() {
         </div>
         {results && results.length === 0 && <p className="text-sm text-slate-500">Keine freien Nummern gefunden – andere Vorwahl versuchen.</p>}
         {results && results.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 stagger-items">
             {results.map((n) => (
-              <div key={n.phoneNumber} className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2">
+              <div key={n.phoneNumber} className="card-hover flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2">
                 <div>
                   <div className="font-mono font-semibold">{pretty(n.phoneNumber)}</div>
                   <div className="text-[11px] text-slate-500">
@@ -428,7 +433,7 @@ function Settings() {
       .then(setS)
       .catch((e) => setMsg({ ok: false, text: e.message }));
   }, []);
-  if (!s) return <div className={`${card} p-5 text-sm text-slate-400`}>{msg?.text || 'Wird geladen…'}</div>;
+  if (!s) return msg ? <div className={`${card} p-5 text-sm text-rose-600`}>{msg.text}</div> : <SkeletonCard lines={4} />;
   const num = (v: any) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
   const set = (path: string[], v: string) => {
     const next = JSON.parse(JSON.stringify(s));
@@ -538,16 +543,17 @@ function Margin() {
         Monat <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded border border-slate-200 px-2 py-1" />
       </div>
       {err && <p className="text-sm text-rose-600">{err}</p>}
+      {!d && !err && <SkeletonCard lines={3} />}
       {d && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 stagger-items">
             {[
               ['Aktive Nummern', String(d.totals.activeNumbers)],
               ['Nummern: Umsatz / Einkauf (Monat)', `${eur(d.totals.numberRevenueMonthly)} / ${eur(d.totals.numberCostMonthly)}`],
               ['Minuten: Umsatz / Einkauf', `${eur(d.totals.minuteRevenue)} / ${eur(d.totals.minuteCost)}`],
               ['Marge', eur(d.totals.margin)],
             ].map(([k, v]) => (
-              <div key={k} className={`${card} p-4`}>
+              <div key={k} className={`${card} card-hover p-4`}>
                 <div className="text-xs text-slate-500">{k}</div>
                 <div className="text-lg font-black text-slate-900">{v}</div>
               </div>
@@ -643,9 +649,11 @@ export default function NumbersPage() {
             ))}
           </div>
         )}
-        {tab === 'shop' && <Shop />}
-        {tab === 'settings' && <Settings />}
-        {tab === 'margin' && <Margin />}
+        <div key={tab} className="tab-in">
+          {tab === 'shop' && <Shop />}
+          {tab === 'settings' && <Settings />}
+          {tab === 'margin' && <Margin />}
+        </div>
       </div>
     </AppShell>
   );

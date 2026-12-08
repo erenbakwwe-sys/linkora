@@ -1,4 +1,7 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, Headers, Req, BadRequestException, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, Headers, Req, BadRequestException, UseGuards, Optional } from '@nestjs/common';
+import { runAsSystem } from '../../common/services/request-context.js';
+import { LoginLimiter, attemptKey, clientIp as requestIp } from '../../common/security/login-limiter.js';
+import { DatabaseService } from '../../common/services/database.service.js';
 import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { runAsTenant } from '../../common/services/request-context.js';
 import { ApiTags, ApiOperation, ApiHeader } from '@nestjs/swagger';
@@ -17,6 +20,7 @@ export class LeadsController {
     private readonly leadsService: LeadsService,
     private readonly ingestionService: IngestionService,
     private readonly telegramService: TelegramService,
+    @Optional() private readonly db?: DatabaseService,
   ) {}
 
   @Get()
@@ -152,6 +156,16 @@ export class LeadsController {
     @Req() req: any,
     @Headers('x-forwarded-for') xForwardedFor?: string,
   ) {
+    // 0. At most 10 inquiries per IP address within 15 minutes (spam floods)
+    if (this.db) {
+      const limiter = new LoginLimiter(this.db);
+      const key = attemptKey('inquiry', requestIp(req));
+      await runAsSystem(async () => {
+        await limiter.check([{ key, max: 10 }]);
+        await limiter.fail([key]);
+      });
+    }
+
     // 1. Honeypot check: 'website_hp' must remain empty
     if (body.website_hp && typeof body.website_hp === 'string' && body.website_hp.trim().length > 0) {
       // Spam bot detected! Drop silently with success to fool spam scrapers
@@ -272,6 +286,10 @@ export class LeadsController {
       message: 'Telegram entegrasyonu aktif.',
     };
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
 
   @Post(':id/qc')
   @ApiOperation({ summary: 'Submit QC Reviewer decision (APPROVE, REJECT, REQUEST_RECALL)' })

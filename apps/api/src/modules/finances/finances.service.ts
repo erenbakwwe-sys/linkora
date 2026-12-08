@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { randomInt } from 'node:crypto';
 import { DatabaseService, isDatabaseConfigured } from '../../common/services/database.service.js';
 import { TelegramService } from '../../common/services/telegram.service.js';
-import { runAsSystem } from '../../common/services/request-context.js';
+import { runAsSystem, runAsTenant } from '../../common/services/request-context.js';
 import { isPlatformTenant } from '../../common/security/secrets.js';
 
 export interface CdrRecord {
@@ -369,6 +369,40 @@ export class FinancesService {
       request: (await this.findTopup(tenantId, requestId))!,
       balance: await this.getBalanceCosts(tenantId),
     };
+  }
+
+  /** Company a top-up request belongs to (the platform decides on requests of every company). */
+  public async topupTenant(requestId: string): Promise<string> {
+    if (!this.useDb || !isUuid(requestId)) throw new NotFoundException('Aufladeantrag nicht gefunden.');
+    const r = await runAsSystem(() => this.db.query(`SELECT tenant_id FROM topup_requests WHERE id = $1`, [requestId]));
+    if (!r.rows[0]) throw new NotFoundException('Aufladeantrag nicht gefunden.');
+    return r.rows[0].tenant_id;
+  }
+
+  /** Platform: requests of all companies, newest first. */
+  public async allTopupRequests() {
+    if (!this.useDb) return [];
+    const res = await runAsSystem(() =>
+      this.db.query(
+        `SELECT t.*, tn.name AS company,
+                (SELECT COALESCE(u.display_name, TRIM(u.first_name || ' ' || u.last_name)) FROM users u WHERE u.id = t.approved_by) AS approved_by_name
+           FROM topup_requests t JOIN tenants tn ON tn.id = t.tenant_id ORDER BY (t.status = 'PENDING') DESC, t.created_at DESC LIMIT 300`,
+      ),
+    );
+    return res.rows.map((r: any) => ({ ...this.mapTopup(r), company: r.company }));
+  }
+
+  /** Platform: approve or reject a request of any company. */
+  public async decideTopupRequest(requestId: string, approve: boolean, approvedBy?: string) {
+    const tenantId = await this.topupTenant(requestId);
+    if (approve) return runAsTenant(tenantId, () => this.approveTopupRequest(tenantId, requestId, approvedBy));
+    return runAsTenant(tenantId, () => this.rejectTopupRequest(tenantId, requestId));
+  }
+
+  /** Platform: credit a company's wallet (e.g. after a payment outside the request flow). */
+  public async platformTopUp(tenantId: string, amount: number, actorId?: string) {
+    if (!isUuid(tenantId)) throw new NotFoundException('Firma nicht gefunden.');
+    return runAsTenant(tenantId, () => this.topUpWallet(tenantId, amount, actorId));
   }
 
   public async rejectTopupRequest(tenantId: string, requestId: string): Promise<TopupRequest> {

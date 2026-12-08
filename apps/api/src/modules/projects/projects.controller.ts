@@ -1,3 +1,4 @@
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
 import { Controller, Get, Post, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant } from '../../common/guards/user.decorator.js';
@@ -14,11 +15,19 @@ export class ProjectsController {
     return this.projectsService.getProjectManagementData(tenantId);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+
   @Post('add-custom-type')
   @ApiOperation({ summary: 'Add a new firmeneigenen Projekttyp' })
   addCustomType(@Body() body: { name: string }, @CurrentTenant() tenantId: string) {
     return this.projectsService.addCustomProjectType(tenantId, body?.name);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
 
   @Post('activate-global-types')
   @ApiOperation({ summary: 'Activate selected global project types' })
@@ -26,11 +35,19 @@ export class ProjectsController {
     return this.projectsService.activateGlobalProjectTypes(tenantId, body?.names);
   }
 
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN')
+
   @Delete('types/:id')
   @ApiOperation({ summary: 'Deactivate a project type' })
   async deactivateType(@Param('id') id: string, @CurrentTenant() tenantId: string) {
     return { success: await this.projectsService.removeProjectType(tenantId, id) };
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD')
 
   @Post('assign-team')
   @ApiOperation({ summary: 'Assign project types to a specific team' })

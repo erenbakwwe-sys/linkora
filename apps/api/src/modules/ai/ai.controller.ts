@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Param, Query } from '@nestjs/common';
+import { Roles, RolesGuard } from '../../common/guards/roles.guard.js';
+import { Controller, Get, Post, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
 import { AiService } from './ai.service.js';
@@ -37,6 +38,10 @@ export class AiController {
     const tId = tenantId;
     return this.aiService.getQcQueue(tId);
   }
+
+  @UseGuards(RolesGuard)
+
+  @Roles('COMPANY_ADMIN', 'SUPER_ADMIN', 'TEAM_LEAD', 'QC_REVIEWER')
 
   @Post('qc-review/:id')
   @ApiOperation({ summary: 'QC Review action: APPROVE, REJECT, or RE_CALL' })

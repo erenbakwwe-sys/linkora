@@ -1,3 +1,4 @@
+import { Public } from '../../common/guards/public.decorator.js';
 import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { normalizePhoneNumber } from '@linkora/shared';
 import { CurrentTenant } from '../../common/guards/user.decorator.js';
@@ -12,6 +13,30 @@ function sanitize(msg: unknown): string {
     .replace(/postgres(ql)?:\/\/[^\s'"]+/gi, 'postgres://***')
     .replace(/password[^\s,;]*/gi, 'password=***')
     .slice(0, 400);
+}
+
+/** Response time check without sign-in (no data): database round trip and server region. */
+@ApiTags('System')
+@Controller('system')
+export class PingController {
+  constructor(private readonly db: DatabaseService) {}
+
+  @Public()
+  @Get('ping')
+  async ping() {
+    const t0 = Date.now();
+    let dbMs: number | null = null;
+    try {
+      await this.db.query('SELECT 1');
+      const t1 = Date.now();
+      await this.db.query('SELECT 1');
+      dbMs = Date.now() - t1;
+    } catch {
+      dbMs = null;
+    }
+    return { ok: true, region: process.env.VERCEL_REGION || null, dbRoundTripMs: dbMs, totalMs: Date.now() - t0 };
+  }
+
 }
 
 @ApiTags('System')

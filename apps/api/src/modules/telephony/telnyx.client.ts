@@ -25,7 +25,7 @@ export class TelnyxClient {
         signal: AbortSignal.timeout(25000),
       });
     } catch {
-      throw new ServiceUnavailableException('Telnyx ist nicht erreichbar. Bitte später erneut versuchen.');
+      throw new ServiceUnavailableException('Der Telefonanbieter ist gerade nicht erreichbar. Bitte später erneut versuchen.');
     }
     const text = await res.text();
     let data: any = null;
@@ -36,9 +36,12 @@ export class TelnyxClient {
     }
     if (!res.ok) {
       const e = data?.errors?.[0];
-      const detail = e ? [e.title, e.detail].filter(Boolean).join(': ') : `HTTP ${res.status}`;
-      if (res.status === 401 || res.status === 403) throw new ServiceUnavailableException('Telnyx lehnt den API-Key ab. Bitte unter „Integrationen“ prüfen.');
-      throw new BadRequestException(`Telnyx: ${detail}`.slice(0, 400));
+      // the carrier's name never reaches the companies
+      const detail = (e ? [e.title, e.detail].filter(Boolean).join(': ') : `HTTP ${res.status}`)
+        .replace(/telnyx/gi, 'Anbieter')
+        .replace(/https?:\/\/\S+/g, '');
+      if (res.status === 401 || res.status === 403) throw new ServiceUnavailableException('Der Zugang zum Telefonanbieter ist ungültig. Bitte den Plattformbetreiber informieren.');
+      throw new BadRequestException(`Telefonanbieter: ${detail}`.slice(0, 400));
     }
     return data as T;
   }

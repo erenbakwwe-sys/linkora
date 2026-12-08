@@ -49,8 +49,8 @@ describe('Telephony resale', () => {
     (global as any).fetch = async () => new Response(JSON.stringify({ errors: [{ title: 'Authentication failed' }] }), { status: 401 });
     try {
       const c = new TelnyxClient({ source: 'own', apiKey: 'SECRET-KEY', apiUrl: 'https://api.telnyx.com/v2', connectionId: null });
-      await expect(c.requirements('DE', 'local')).rejects.toThrow('API-Key ab');
-      await c.requirements('DE', 'local').catch((e) => expect(String(e.message)).not.toContain('SECRET-KEY'));
+      await expect(c.requirements('DE', 'local')).rejects.toThrow('Telefonanbieter ist ungültig');
+      await c.requirements('DE', 'local').catch((e) => expect(String(e.message)).not.toMatch(/SECRET-KEY|telnyx/i));
     } finally {
       (global as any).fetch = orig;
     }
@@ -78,5 +78,32 @@ describe('Per-minute prices', () => {
   it('never charges the platform company itself', async () => {
     const svc = make();
     expect(await svc.chargeCall('11111111-1111-1111-1111-111111111111', 'c1', 1, '+4940')).toBeNull();
+  });
+});
+
+describe('Regulator requirements in our own words', () => {
+  const { requirementKind } = require('../src/modules/telephony/telephony-shop.service.js');
+  const { renderLocalDeclaration } = require('../src/modules/telephony/local-declaration.js');
+
+  it('recognises the German requirements of the carrier', () => {
+    expect(requirementKind('Contact Information (Name, Business Name, Phone Number)', 'textual')).toBe('contact');
+    expect(requirementKind('Proof of Address (Local), with Local Activity Evidence', 'document')).toBe('proof_of_address');
+    expect(requirementKind('Local Government-Issued ID/Passport Copy or Local Company Registration Certificate', 'document')).toBe('identity');
+    expect(requirementKind('German Local Service Number Registration Form (BNetzA)', 'document')).toBe('local_form');
+    expect(requirementKind('Address Matching the DID Area Code (Geographic Match)', 'address')).toBe('local_address');
+    expect(requirementKind('Local Company Registration Number (Business Use Only)', 'textual')).toBe('company_number');
+    expect(requirementKind('Something new', 'textual')).toBe('other');
+  });
+
+  it('renders the declaration of the local connection', async () => {
+    const bytes = await renderLocalDeclaration({
+      company: 'Muster Callcenter GmbH',
+      street: 'Mönckebergstraße 1',
+      postalCode: '20095',
+      city: 'Hamburg',
+      areaCode: '40',
+      numbers: ['+49405550001'],
+    });
+    expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
   });
 });

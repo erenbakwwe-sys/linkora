@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentTenant, CurrentUser } from '../../common/guards/user.decorator.js';
 import { isPlatformTenant } from '../../common/security/secrets.js';
@@ -35,6 +35,17 @@ export class TelephonyController {
   requirements(@CurrentTenant() tenantId: string, @CurrentUser() user: any, @Query('type') type?: string) {
     this.shop.assertCompanyAdmin(user);
     return this.shop.requirementFields(tenantId, String(type || 'local'));
+  }
+
+  @Get('shop/declaration')
+  @ApiOperation({ summary: 'Erklärung zum Ortsbezug als PDF (vorausgefüllt, zum Unterschreiben)' })
+  async declaration(@CurrentTenant() tenantId: string, @CurrentUser() user: any, @Query('ndc') ndc: string, @Query('number') number: string, @Res() res: any) {
+    this.shop.assertCompanyAdmin(user);
+    const bytes = await this.shop.declarationPdf(tenantId, { ndc, number });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="Erklaerung-Ortsbezug.pdf"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(Buffer.from(bytes));
   }
 
   @Post('shop/purchase')

@@ -5,6 +5,7 @@ import { getPlatformTenantId, isPlatformTenant } from '../../common/security/sec
 import { availableFunds, bookWallet, destinationType } from '../../common/services/wallet.js';
 import { TenantIntegrationsService } from '../integrations/tenant-integrations.service.js';
 import { TelnyxClient, unwrap } from './telnyx.client.js';
+import { renderLocalDeclaration } from './local-declaration.js';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -55,6 +56,30 @@ export function cleanSettings(input: any, current: TelephonySettings = DEFAULT_S
   if (input?.eurPerUsd !== undefined) s.eurPerUsd = money(input.eurPerUsd, 10);
   return s;
 }
+
+/** Kind of a regulator requirement, recognised from the carrier's wording (shown in our own words). */
+export type RequirementKind = 'contact' | 'proof_of_address' | 'identity' | 'local_form' | 'local_address' | 'company_number' | 'other';
+
+export function requirementKind(name: string, type: string): RequirementKind {
+  const n = String(name || '').toLowerCase();
+  if (type === 'address') return 'local_address';
+  if (/registration form|bnetza|bundesnetzagentur/.test(n)) return 'local_form';
+  if (/proof of address|address proof|utility|bank statement/.test(n)) return 'proof_of_address';
+  if (/passport|government-issued|identity|id copy|registration certificate|certificate of incorporation/.test(n)) return 'identity';
+  if (/registration number|handelsregister|company number|vat/.test(n)) return 'company_number';
+  if (/contact/.test(n)) return 'contact';
+  return 'other';
+}
+
+export const KIND_LABEL_DE: Record<RequirementKind, string> = {
+  contact: 'Kontaktdaten',
+  proof_of_address: 'Adressnachweis',
+  identity: 'Handelsregisterauszug bzw. Ausweis',
+  local_form: 'Erklärung zum Ortsbezug',
+  local_address: 'Anschrift im Ortsnetz',
+  company_number: 'Handelsregisternummer',
+  other: 'Weitere Angabe',
+};
 
 /** Customer's data for the regulator (kept to fill the next order in). */
 export interface HolderInput {
@@ -135,7 +160,7 @@ export class TelephonyShopService {
   private async client(): Promise<TelnyxClient> {
     // the platform's access data, read for any company (row-level security would hide it)
     const creds = await runAsSystem(() => this.integrations.telnyx(getPlatformTenantId()));
-    if (!creds) throw new BadRequestException('Der Nummernshop ist noch nicht eingerichtet (Telnyx-Zugang fehlt).');
+    if (!creds) throw new BadRequestException('Der Nummernshop ist noch nicht eingerichtet.');
     return new TelnyxClient(creds);
   }
 
@@ -180,7 +205,8 @@ export class TelephonyShopService {
       for (const rt of req.requirement_types || []) {
         if (!rt?.id || seen.has(rt.id)) continue;
         seen.add(rt.id);
-        fields.push({ id: rt.id, name: rt.name || rt.id, type: rt.type || 'textual', description: rt.description || '', example: rt.example || '' });
+        // the carrier's own wording stays internal: companies see our texts (by kind)
+        fields.push({ id: rt.id, type: rt.type || 'textual', kind: requirementKind(rt.name, rt.type) });
       }
     }
     const h = await runAsSystem(() => this.db.query(`SELECT number_holder, name, billing FROM tenants WHERE id = $1`, [tenantId]));
@@ -242,21 +268,21 @@ export class TelephonyShopService {
           locality: String(a?.locality || '').trim(),
         };
         if (!addr.business_name || !addr.first_name || !addr.last_name || !addr.street_address || !addr.postal_code || !addr.locality) {
-          throw new BadRequestException(`Bitte die Adresse vollständig angeben (${f.name}).`);
+          throw new BadRequestException(`Bitte die Anschrift im Ortsnetz vollständig angeben.`);
         }
         const created = unwrap(await telnyx.createAddress({ ...addr, country_code: 'DE', customer_reference: tenantId }));
         values.push({ requirement_id: f.id, field_value: created.id });
         keep.address = addr;
       } else if (f.type === 'document') {
         const file = a as { filename?: string; base64?: string };
-        if (!file?.base64 || !file?.filename) throw new BadRequestException(`Bitte das Dokument hochladen: ${f.name}.`);
+        if (!file?.base64 || !file?.filename) throw new BadRequestException(`Bitte das Dokument hochladen: ${KIND_LABEL_DE[f.kind as RequirementKind] || 'Dokument'}.`);
         if (file.base64.length > 7_000_000) throw new BadRequestException('Dokument zu groß (max. 5 MB).');
         if (!/\.(pdf|jpe?g|png)$/i.test(file.filename)) throw new BadRequestException('Dokument als PDF, JPG oder PNG.');
         const doc = unwrap(await telnyx.uploadDocument(file.filename.slice(0, 120), file.base64, tenantId));
         values.push({ requirement_id: f.id, field_value: doc.id });
       } else {
         const v = String(a ?? '').trim();
-        if (!v) throw new BadRequestException(`Bitte ausfüllen: ${f.name}.`);
+        if (!v) throw new BadRequestException(`Bitte ausfüllen: ${KIND_LABEL_DE[f.kind as RequirementKind] || 'Angabe'}.`);
         values.push({ requirement_id: f.id, field_value: v.slice(0, 500) });
         keep.textual[f.id] = v.slice(0, 500);
       }
@@ -480,6 +506,24 @@ export class TelephonyShopService {
       );
     });
     return this.one(tenantId, id);
+  }
+
+  /** Pre-filled declaration of the local connection (to sign and upload with the order). */
+  async declarationPdf(tenantId: string, q: { ndc?: string; number?: string }) {
+    const r = await runAsSystem(() => this.db.query(`SELECT name, billing, number_holder FROM tenants WHERE id = $1`, [tenantId]));
+    const t = r.rows[0] || {};
+    const b = t.billing || {};
+    const a = t.number_holder?.address || {};
+    const number = /^\+?\d{6,16}$/.test(String(q.number || '')) ? String(q.number) : '';
+    return renderLocalDeclaration({
+      company: a.business_name || b.legalName || t.name || '',
+      street: a.street_address || b.street || '',
+      postalCode: a.postal_code || b.postalCode || '',
+      city: a.locality || b.city || '',
+      contactName: [a.first_name, a.last_name].filter(Boolean).join(' '),
+      areaCode: String(q.ndc || '').replace(/\D/g, '').slice(0, 5),
+      numbers: number ? [number] : [],
+    });
   }
 
   // ---------------------------------------------------------------- monthly fees

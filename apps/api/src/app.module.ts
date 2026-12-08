@@ -34,7 +34,7 @@ import { TelephonyModule } from './modules/telephony/telephony.module.js';
 
 import { UsersService } from './modules/users/users.service.js';
 import { UsersController } from './modules/users/users.controller.js';
-import { SystemController } from './modules/system/system.controller.js';
+import { PingController, SystemController } from './modules/system/system.controller.js';
 import { BootstrapService } from './modules/system/bootstrap.service.js';
 
 @Module({
@@ -70,6 +70,7 @@ import { BootstrapService } from './modules/system/bootstrap.service.js';
     DashboardController,
     UsersController,
     SystemController,
+    PingController,
   ],
   providers: [
     // Every route requires authentication unless explicitly marked with @Public()
